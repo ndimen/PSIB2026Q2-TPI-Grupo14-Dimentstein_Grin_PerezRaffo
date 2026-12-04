@@ -1,6 +1,15 @@
-"""Etapa 7: clasificación supervisada por píxel (Random Forest y MLP) con validación por paciente."""
+"""Etapa 7: clasificación supervisada por píxel (Random Forest y MLP) con validación por paciente.
+
+Uso:
+    python etapa7_modelos.py demo       -> prueba chica (pocos pacientes del fold 0)
+    python etapa7_modelos.py completo   -> los 5 folds sobre todos los cortes (correr de noche)
+"""
 import os
+import sys
+import time
 import numpy as np
+import pandas as pd
+import joblib
 import matplotlib
 matplotlib.use("Agg")  # backend sin ventanas: solo se guardan archivos, nunca plt.show
 import matplotlib.pyplot as plt
@@ -8,11 +17,12 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.neural_network import MLPClassifier
 from sklearn.model_selection import GroupShuffleSplit
-from sklearn.metrics import roc_auc_score
 
 from etapa0_datos import build_index, load_flair, load_mask
 from etapa1_preprocesamiento import brain_mask, preprocess
-from utils_cv import folds_por_paciente
+from etapa4_segmentacion import postprocess
+from etapa5_validacion import evaluate
+from utils_cv import folds_por_paciente, por_paciente
 
 # si Rama ya agregó la wavelet multiescala se usan los 20 mapas; si no, los 12 del TPI
 try:
@@ -23,38 +33,55 @@ except ImportError:
 # carpetas de salida
 OUT = "results/final"
 DIR_MODELOS = f"{OUT}/modelos"
-DIR_CACHE = f"{OUT}/cache"
+# un caché por cantidad de mapas: si cambia el set de mapas (12 -> 20) se arma otro automáticamente
+DIR_CACHE_MAPAS = f"{OUT}/cache/mapas_F{len(NOMBRES)}"
 # mismo criterio que etapa5_final: cortes con menos cerebro que esto se consideran en blanco
 MIN_PIXELS_CEREBRO = 100
+# las 12 columnas del TPI van primero (compute_all_features concatena 12 + wavelet)
+COLS_TPI = list(range(12))
+# grilla para elegir umbral de probabilidad y área mínima en validación interna
+GRID_UMBRAL = np.round(np.arange(0.30, 0.91, 0.05), 2)
+GRID_AREA = [0, 25, 50, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000]
 
+# ---------------------------------------------------------------- mapas (calculados UNA vez por corte)
 
-# ---------------------------------------------------------------- mapas y muestreo
-
-def mapas_de_corte(raw):
-    """Calcula UNA vez la máscara de cerebro y los mapas (H, W, F) de un corte."""
+def mapas_de_corte(r):
+    """Máscara de cerebro (H, W) y mapas de sus píxeles (n_cerebro, F) en float16, cacheados en disco.
+    Los mapas son lo más caro del pipeline: se calculan una sola vez por corte y los reusan
+    el muestreo, la elección del umbral y la predicción de todos los folds y modelos."""
+    ruta = f"{DIR_CACHE_MAPAS}/{r.patient}_{r.slice}.npz"
+    if os.path.exists(ruta):
+        d = np.load(ruta)
+        return d["brain"], d["feats"]
+    raw = load_flair(r.img_path)
     brain = brain_mask(raw)
     if brain.sum() < MIN_PIXELS_CEREBRO:
-        # corte en blanco: sin cerebro no hay píxeles para clasificar
-        return brain, None
-    return brain, calcular_features(preprocess(raw))
+        # corte en blanco: sin cerebro no hay píxeles para clasificar (predicción vacía)
+        brain = np.zeros_like(brain)
+        feats = np.zeros((0, len(NOMBRES)), np.float16)
+    else:
+        # solo se guardan los píxeles del cerebro (en orden de filas, igual que img[brain])
+        feats = calcular_features(preprocess(raw))[brain].astype(np.float16)
+    os.makedirs(DIR_CACHE_MAPAS, exist_ok=True)
+    np.savez(ruta, brain=brain, feats=feats)
+    return brain, feats
 
+
+# ---------------------------------------------------------------- muestreo de píxeles
 
 def muestrear_cortes(indice, posiciones, max_tumor=300, max_sano=300,
                      max_sano_corte_sano=100, seed=0):
     """Muestrea píxeles de cerebro de los cortes indicados; devuelve X (n, F), y (n,) y el paciente de cada fila."""
     rng = np.random.default_rng(seed)
     Xs, ys, pacs = [], [], []
-    for pos in posiciones:
-        r = indice.iloc[pos]
-        raw = load_flair(r.img_path)
-        gt = load_mask(r.mask_path) > 0
-        brain, feats = mapas_de_corte(raw)
-        if feats is None:
+    for r in indice.iloc[posiciones].itertuples():
+        brain, F = mapas_de_corte(r)
+        if len(F) == 0:
             continue
-        # se trabaja con los píxeles aplanados: cada fila de F es un píxel y cada columna un mapa
-        F = feats.reshape(-1, feats.shape[-1])
-        tumor = np.flatnonzero(gt & brain)
-        sano = np.flatnonzero(brain & ~gt)
+        # etiqueta de cada píxel del cerebro (mismo orden que las filas de F)
+        y_cerebro = (load_mask(r.mask_path) > 0)[brain]
+        tumor = np.flatnonzero(y_cerebro)
+        sano = np.flatnonzero(~y_cerebro)
         # en cortes con tumor se muestrean ambas clases; en cortes sanos, solo cerebro (clase 0)
         cupo_sano = max_sano if r.has_tumor else max_sano_corte_sano
         sel_t = rng.choice(tumor, min(len(tumor), max_tumor), replace=False) if r.has_tumor else tumor[:0]
@@ -66,15 +93,18 @@ def muestrear_cortes(indice, posiciones, max_tumor=300, max_sano=300,
     return np.vstack(Xs).astype(np.float32), np.concatenate(ys), np.concatenate(pacs)
 
 
+def recortar(X, y, max_filas=200_000, seed=0):
+    """Tope de filas por submuestreo aleatorio, para que el entrenamiento tarde minutos y no horas."""
+    if len(y) <= max_filas:
+        return X, y
+    keep = np.random.default_rng(seed).choice(len(y), max_filas, replace=False)
+    return X[keep], y[keep]
+
+
 def muestrear_fold(indice, idx_train, max_filas=200_000, seed=0, **kw):
-    """Muestreo de entrenamiento de un fold (solo pacientes de train), con tope de filas.
-    TODO (Rama, paso 4): guardar/cargar el resultado en DIR_CACHE/fold_k.npz para no recalcular."""
-    X, y, pacs = muestrear_cortes(indice, idx_train, seed=seed, **kw)
-    # tope de filas para que el entrenamiento tarde minutos y no horas
-    if len(y) > max_filas:
-        keep = np.random.default_rng(seed).choice(len(y), max_filas, replace=False)
-        X, y, pacs = X[keep], y[keep], pacs[keep]
-    return X, y, pacs
+    """Muestreo de entrenamiento de un fold (solo pacientes de train), con tope de filas."""
+    X, y, _ = muestrear_cortes(indice, idx_train, seed=seed, **kw)
+    return recortar(X, y, max_filas, seed)
 
 
 # ---------------------------------------------------------------- modelos
@@ -103,13 +133,24 @@ def entrenar_mlp(X, y, columnas=None, seed=0):
     return modelo
 
 
-def mapa_probabilidad(modelo, columnas, feats, brain):
+def probabilidad(modelo, columnas, brain, feats):
     """Probabilidad de tumor por píxel (H, W); fuera del cerebro vale 0."""
     cols = slice(None) if columnas is None else columnas
     prob = np.zeros(brain.shape, np.float32)
-    # solo se clasifican los píxeles del cerebro, igual que en el muestreo
-    prob[brain] = modelo.predict_proba(feats[brain][:, cols])[:, 1]
+    if len(feats):
+        # solo se clasifican los píxeles del cerebro, igual que en el muestreo
+        prob[brain] = modelo.predict_proba(feats[:, cols].astype(np.float32))[:, 1]
     return prob
+
+
+def segmentar(prob, umbral, area_min):
+    """Máscara final: umbral -> posprocesado del TPI -> si queda menos de area_min px, el corte es 'sin tumor'."""
+    binaria = prob > umbral
+    if not binaria.any():
+        return binaria
+    pred = postprocess(binaria).astype(bool)
+    # regla de cortes sanos: una detección muy chica se descarta (casi siempre es un falso positivo)
+    return pred if pred.sum() >= area_min else np.zeros_like(pred)
 
 
 # ---------------------------------------------------------------- umbral y predicción (paso 7)
@@ -122,72 +163,147 @@ def dividir_por_paciente(indice, idx_train, frac_val=0.2, seed=0):
 
 
 def elegir_umbral(modelo, columnas, indice, idx_val):
-    """Elige (umbral, area_min) maximizando el Dice medio por paciente en validación. TODO (Joaco, paso 7)."""
-    raise NotImplementedError
+    """Elige umbral y área mínima en validación interna, cada uno con su propio criterio.
+    Se usan SOLO pacientes de validación (parte del train): elegirlos con test sería fuga de información."""
+    # probabilidades UNA vez por corte de validación; la grilla se evalúa sobre ellas
+    cortes = []
+    for r in indice.iloc[idx_val].itertuples():
+        brain, F = mapas_de_corte(r)
+        cortes.append((r.patient, bool(r.has_tumor), load_mask(r.mask_path) > 0,
+                       probabilidad(modelo, columnas, brain, F)))
+    filas = []
+    for u in GRID_UMBRAL:
+        for pac, tumor, gt, prob in cortes:
+            # el posprocesado depende solo del umbral: se calcula una vez y se prueban todas las áreas
+            base = segmentar(prob, u, 0)
+            vacio = np.zeros_like(base)
+            for a in GRID_AREA:
+                pred = base if base.sum() >= a else vacio
+                filas.append(dict(umbral=u, area_min=a, patient=pac, has_tumor=tumor,
+                                  Dice=evaluate(pred, gt)["Dice"]))
+    df = pd.DataFrame(filas)
+    # 1) umbral = calidad del borde: Dice por paciente solo en cortes CON tumor y sin regla de área
+    seg = (df[df.has_tumor & (df.area_min == 0)].groupby(["umbral", "patient"])["Dice"].mean()
+           .groupby("umbral").mean())
+    u = seg.idxmax()
+    # 2) área mínima = detección de cortes sanos: con ese umbral fijo, Dice por paciente en TODOS los cortes
+    tabla = (df.groupby(["umbral", "area_min", "patient"])["Dice"].mean()
+             .groupby(["umbral", "area_min"]).mean())
+    a = tabla.loc[u].idxmax()
+    return float(u), int(a), tabla
 
 
 def predecir_fold(modelos, indice, idx_test, fold):
-    """Pasada única: mapas UNA vez por corte de test y predicción con todos los modelos. TODO (Joaco, paso 7)."""
-    raise NotImplementedError
+    """Pasada única: mapas UNA vez por corte de test y predicción con todos los modelos del fold.
+    modelos = {nombre: dict(modelo, columnas, umbral, area_min)}."""
+    filas = []
+    for n, r in enumerate(indice.iloc[idx_test].itertuples()):
+        brain, F = mapas_de_corte(r)
+        gt = load_mask(r.mask_path) > 0
+        for nombre, m in modelos.items():
+            prob = probabilidad(m["modelo"], m["columnas"], brain, F)
+            pred = segmentar(prob, m["umbral"], m["area_min"])
+            # mismo formato que los CSV de etapa5_final para comparar en los mismos folds
+            filas.append(dict(metodo=nombre, patient=r.patient, slice=r.slice, fold=fold,
+                              has_tumor=bool(r.has_tumor), **evaluate(pred, gt)))
+        if n % 200 == 0:
+            print(f"  fold {fold}: {n}/{len(idx_test)} cortes de test", flush=True)
+    return pd.DataFrame(filas)
 
 
-# ---------------------------------------------------------------- demo
+def correr_fold(indice, tr, te, k, especificaciones):
+    """Entrena, elige umbral y predice todos los modelos de un fold.
+    especificaciones = {nombre: (funcion_de_entrenamiento, columnas)}."""
+    aj, val = dividir_por_paciente(indice, tr)
+    pac = indice["patient"].to_numpy()
+    # controles de fuga: ningún paciente se repite entre ajuste, validación y test
+    assert not set(pac[aj]) & set(pac[val]), "fuga entre ajuste y validación"
+    assert not set(pac[tr]) & set(pac[te]), "fuga entre train y test"
+
+    # muestreo una sola vez sobre todo el train; el de ajuste es el subconjunto de sus pacientes
+    X, y, pacs = muestrear_cortes(indice, tr, seed=k)
+    en_aj = np.isin(pacs, np.unique(pac[aj]))
+    X_aj, y_aj = recortar(X[en_aj], y[en_aj], seed=k)
+    X_tr, y_tr = recortar(X, y, seed=k)
+    print(f"fold {k}: filas ajuste {len(y_aj)} | filas train {len(y_tr)} | "
+          f"cortes val {len(val)} | cortes test {len(te)}", flush=True)
+
+    os.makedirs(DIR_MODELOS, exist_ok=True)
+    modelos, umbrales = {}, []
+    for nombre, (entrenar, cols) in especificaciones.items():
+        t0 = time.time()
+        # 1) modelo entrenado solo con ajuste -> umbral y área mínima en validación interna
+        u, a, tabla = elegir_umbral(entrenar(X_aj, y_aj, cols), cols, indice, val)
+        # 2) modelo final del fold con TODO el train, usando el umbral ya elegido
+        m = entrenar(X_tr, y_tr, cols)
+        joblib.dump(m, f"{DIR_MODELOS}/{nombre}_fold{k}.joblib", compress=3)
+        modelos[nombre] = dict(modelo=m, columnas=cols, umbral=u, area_min=a)
+        umbrales.append(dict(metodo=nombre, fold=k, umbral=u, area_min=a,
+                             dice_val=float(tabla.loc[(u, a)]), segundos=round(time.time() - t0)))
+        print(f"  {nombre}: umbral {u} | área mínima {a} px | Dice val {tabla.loc[(u, a)]:.3f}", flush=True)
+        if k == 0:
+            graficar_grilla(tabla, f"{OUT}/grilla_umbral_{nombre}.png", nombre)
+    return predecir_fold(modelos, indice, te, k), pd.DataFrame(umbrales)
+
+
+def graficar_grilla(tabla, ruta, nombre):
+    """Mapa de calor del Dice de validación según umbral y área mínima."""
+    g = tabla.unstack("area_min")
+    fig, ax = plt.subplots(figsize=(6, 4))
+    im = ax.imshow(g.values, aspect="auto", cmap="viridis", origin="lower")
+    ax.set_xticks(range(len(g.columns)), g.columns)
+    ax.set_yticks(range(len(g.index)), g.index)
+    ax.set_xlabel("área mínima (px)")
+    ax.set_ylabel("umbral de probabilidad")
+    ax.set_title(f"Dice medio por paciente en validación ({nombre})")
+    fig.colorbar(im, ax=ax)
+    fig.tight_layout()
+    fig.savefig(ruta, dpi=150)
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------- main
 
 if __name__ == "__main__":
-    # DEMO del MLP con pocos pacientes de un fold, sin esperar el muestreo completo
-    N_PAC_TRAIN, N_PAC_TEST = 4, 2
-    out_demo = f"{OUT}/demo_mlp"
-    os.makedirs(out_demo, exist_ok=True)
+    modo = sys.argv[1] if len(sys.argv) > 1 else "demo"
+    os.makedirs(OUT, exist_ok=True)
+    # modelos a comparar; Rama agrega acá "E3_rf": (entrenar_rf, COLS_TPI) y "E4_rf": (entrenar_rf, None)
+    ESPEC = {"E5_mlp": (entrenar_mlp, None)}
 
     indice = build_index().reset_index(drop=True)
-    tr, te = folds_por_paciente(indice, n_splits=5)[0]  # mismos folds que etapa5_final
-
-    # subconjunto chico de pacientes de train y de test del fold 0
+    folds = folds_por_paciente(indice, n_splits=5)  # mismos folds que etapa5_final
     pac = indice["patient"].to_numpy()
-    p_tr = list(dict.fromkeys(pac[tr]))[:N_PAC_TRAIN]
-    p_te = list(dict.fromkeys(pac[te]))[:N_PAC_TEST]
-    pos_tr = tr[np.isin(pac[tr], p_tr)]
-    pos_te = te[np.isin(pac[te], p_te)]
-    assert not set(p_tr) & set(p_te), "fuga: paciente en train y test"
-    print(f"mapas: {len(NOMBRES)} | cortes train {len(pos_tr)} | cortes test {len(pos_te)}")
+    print(f"mapas: {len(NOMBRES)} | caché: {DIR_CACHE_MAPAS}")
+    t0 = time.time()
 
-    # muestreo de entrenamiento y de test (el de test solo sirve para medir AUC por píxel)
-    X, y, _ = muestrear_fold(indice, pos_tr)
-    Xt, yt, _ = muestrear_cortes(indice, pos_te, seed=1)
-    print(f"filas train {len(y)} ({y.mean():.1%} tumor) | filas test {len(yt)} ({yt.mean():.1%} tumor)")
+    if modo == "demo":
+        # subconjunto chico del fold 0: 8 pacientes de train y 3 de test
+        tr, te = folds[0]
+        tr = tr[np.isin(pac[tr], list(dict.fromkeys(pac[tr]))[:8])]
+        te = te[np.isin(pac[te], list(dict.fromkeys(pac[te]))[:3])]
+        res, umb = correr_fold(indice, tr, te, 0, ESPEC)
+        sufijo = "_demo"
+    else:
+        partes = [correr_fold(indice, tr, te, k, ESPEC) for k, (tr, te) in enumerate(folds)]
+        res = pd.concat([p[0] for p in partes], ignore_index=True)
+        umb = pd.concat([p[1] for p in partes], ignore_index=True)
+        sufijo = ""
 
-    mlp = entrenar_mlp(X, y)
-    red = mlp.named_steps["mlp"]
-    print(f"iteraciones: {red.n_iter_}")
-    print(f"AUC por píxel en pacientes de test: {roc_auc_score(yt, mlp.predict_proba(Xt)[:, 1]):.3f}")
+    res.to_csv(f"{OUT}/metricas_por_corte_modelos{sufijo}.csv", index=False)
+    umb.to_csv(f"{OUT}/umbrales_por_fold{sufijo}.csv", index=False)
 
-    # curva de pérdida (train) y exactitud de la validación interna de early stopping
-    fig, ax = plt.subplots(figsize=(5, 3.5))
-    ax.plot(red.loss_curve_, label="pérdida (train)")
-    ax.set_xlabel("época")
-    ax.set_ylabel("log-loss")
-    ax2 = ax.twinx()
-    ax2.plot(red.validation_scores_, color="C1", label="exactitud (validación)")
-    ax2.set_ylabel("exactitud")
-    fig.legend(loc="upper center", ncol=2, frameon=False)
-    fig.subplots_adjust(top=0.85)
-    fig.savefig(f"{out_demo}/curva_perdida_mlp.png", dpi=150)
-    plt.close(fig)
-
-    # mapa de probabilidad en el corte de test con más tumor, para ver que tiene sentido
-    pos = pos_te[np.argmax(indice["tumor_area"].to_numpy()[pos_te])]
-    r = indice.iloc[pos]
-    raw = load_flair(r.img_path)
-    brain, feats = mapas_de_corte(raw)
-    prob = mapa_probabilidad(mlp, None, feats, brain)
-    fig, axs = plt.subplots(1, 3, figsize=(10, 3.5))
-    axs[0].imshow(raw, cmap="gray"); axs[0].set_title("FLAIR")
-    axs[1].imshow(load_mask(r.mask_path) > 0, cmap="gray"); axs[1].set_title("GT")
-    im = axs[2].imshow(prob, cmap="viridis", vmin=0, vmax=1); axs[2].set_title("P(tumor) MLP")
-    fig.colorbar(im, ax=axs[2], fraction=0.046)
-    for a in axs:
-        a.axis("off")
-    fig.tight_layout()
-    fig.savefig(f"{out_demo}/prob_mlp_ejemplo.png", dpi=150)
-    plt.close(fig)
-    print(f"figuras en {out_demo}/")
+    # comparación por paciente con E0/E2 de Nico en los MISMOS pacientes (si ya existe su CSV)
+    ruta_base = f"{OUT}/metricas_por_corte_baselines.csv"
+    if os.path.exists(ruta_base):
+        base = pd.read_csv(ruta_base)
+        res = pd.concat([res, base[base.patient.isin(res.patient.unique())]], ignore_index=True)
+    tabla = por_paciente(res)["Dice"].unstack("metodo")
+    tabla.to_csv(f"{OUT}/dice_por_paciente_modelos{sufijo}.csv")
+    print(tabla.round(3))
+    print("Dice medio por paciente:")
+    print(tabla.mean().round(3))
+    # separar los dos efectos: segmentación en cortes con tumor y falsos positivos en cortes sanos
+    con = res[res.has_tumor].groupby("metodo")["Dice"].mean()
+    fp = res[~res.has_tumor].groupby("metodo")["Dice"].apply(lambda d: (d < 1).mean())
+    print(pd.DataFrame({"Dice_cortes_con_tumor": con, "FP_en_cortes_sanos": fp}).round(3))
+    print(f"tiempo total: {(time.time() - t0) / 60:.1f} min")
