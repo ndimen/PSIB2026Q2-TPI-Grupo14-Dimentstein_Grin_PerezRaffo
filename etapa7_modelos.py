@@ -3,6 +3,7 @@
 Uso:
     python etapa7_modelos.py demo       -> prueba chica (pocos pacientes del fold 0)
     python etapa7_modelos.py completo   -> los 5 folds sobre todos los cortes (correr de noche)
+    python etapa7_modelos.py final      -> modelos con todos los pacientes, para la interfaz
 """
 import os
 import sys
@@ -256,6 +257,22 @@ def correr_fold(indice, tr, te, k, especificaciones):
             graficar_grilla(tabla, f"{OUT}/grilla_umbral_{nombre}.png", nombre)
     return predecir_fold(modelos, indice, te, k), pd.DataFrame(umbrales)
 
+def entrenar_finales(indice, especificaciones):
+    """Modelos para la interfaz: umbral y área en validación interna (20 % de pacientes) y modelo con TODOS."""
+    todos = np.arange(len(indice))
+    aj, val = dividir_por_paciente(indice, todos)
+    X, y, pacs = muestrear_cortes(indice, todos, seed=99)
+    en_aj = np.isin(pacs, np.unique(indice["patient"].to_numpy()[aj]))
+    X_aj, y_aj = recortar(X[en_aj], y[en_aj])
+    X_tr, y_tr = recortar(X, y)
+    os.makedirs(DIR_MODELOS, exist_ok=True)
+    for nombre, (entrenar, cols) in especificaciones.items():
+        u, a, _ = elegir_umbral(entrenar(X_aj, y_aj, cols), cols, indice, val)
+        m = entrenar(X_tr, y_tr, cols)
+        # se guarda todo lo que necesita la interfaz para reproducir la segmentación
+        joblib.dump(dict(modelo=m, columnas=cols, umbral=u, area_min=a, n_mapas=len(NOMBRES)),
+                    f"{DIR_MODELOS}/{nombre}_final.joblib", compress=3)
+        print(f"{nombre}: umbral {u} | área mínima {a} px | guardado para la interfaz")
 
 def graficar_grilla(tabla, ruta, nombre):
     """Mapa de calor del Dice de validación según umbral y área mínima."""
@@ -286,6 +303,9 @@ if __name__ == "__main__":
     pac = indice["patient"].to_numpy()
     print(f"mapas: {len(NOMBRES)} | caché: {DIR_CACHE_MAPAS}")
     t0 = time.time()
+    if modo == "final":
+        entrenar_finales(indice, ESPEC)
+        sys.exit()
 
     if modo == "demo":
         # subconjunto chico del fold 0: 8 pacientes de train y 3 de test

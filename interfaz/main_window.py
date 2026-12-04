@@ -21,17 +21,21 @@ from scipy import ndimage as ndi
 
 from etapa0_datos import DATA_DIR, build_index, load_flair, load_mask
 from etapa1_preprocesamiento import brain_mask, preprocess
-from etapa2_mapas import FEATURE_NAMES, compute_features
+from etapa2_mapas import FEATURE_NAMES
 from etapa3_seleccion import SELECTED_FEATURES
 from etapa4_segmentacion import postprocess, refine_chan_vese, segment, segment_baseline
 from etapa5_validacion import METRICAS, evaluate
 from etapa6_descriptores import DESCRIPTORS, compute_descriptors
+# modelos supervisados del final: mismos mapas (12 o 20), probabilidad y regla de umbral/área que la etapa 7
+from etapa7_modelos import DIR_MODELOS, MIN_PIXELS_CEREBRO, NOMBRES, calcular_features, probabilidad, segmentar
+import joblib
 from interfaz.ui_ventana import Ui_MainWindow
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # imágenes como (fila, columna), igual que numpy
 
-# Colores de los contornos: rojo = máscara real, amarillo = Otsu, verde = k-means, celeste = k-means + Chan-Vese
-ROJO, VERDE, AMARILLO, CELESTE = (255, 60, 60), (60, 220, 60), (255, 210, 0), (0, 200, 255)
+# Colores de los contornos: rojo = máscara real, amarillo = Otsu, verde = k-means, celeste = k-means + Chan-Vese,
+# magenta = modelo supervisado (RF o MLP)
+ROJO, VERDE, AMARILLO, CELESTE, MAGENTA = (255, 60, 60), (60, 220, 60), (255, 210, 0), (0, 200, 255), (255, 0, 255)
 IDX_SEL = [FEATURE_NAMES.index(n) for n in SELECTED_FEATURES]  # columnas que usa el método propuesto
 IDX_INT = FEATURE_NAMES.index("intensidad")                    # mapa con el que se elige el cluster tumor
 
@@ -73,8 +77,20 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
             t.verticalHeader().setVisible(False)
 
-        # Lista de mapas: marcamos los elegidos en la etapa 3
-        self.comboMapa.addItems([n + (" (seleccionada)" if n in SELECTED_FEATURES else "") for n in FEATURE_NAMES])
+        # Lista de mapas (12 del TPI + wavelet si está): marcamos los elegidos en la etapa 3
+        self.comboMapa.addItems([n + (" (seleccionada)" if n in SELECTED_FEATURES else "") for n in NOMBRES])
+
+        # Modelos supervisados entrenados con todos los pacientes (python etapa7_modelos.py final)
+        self.modelos = {}
+        rutas = sorted(Path(DIR_MODELOS).glob("*_final.joblib"))
+        self.comboModelo.addItem("(ninguno)", None)
+        for r in rutas:
+            self.comboModelo.addItem(r.stem.removesuffix("_final"), str(r))
+        if not rutas:
+            self.comboModelo.setEnabled(False)
+            self.log("Sin modelos supervisados: corré 'python etapa7_modelos.py final' para entrenarlos.")
+        # si ya se segmentó, cambiar de modelo vuelve a segmentar
+        self.comboModelo.currentIndexChanged.connect(lambda _: self.prop is not None and self.segmentar())
 
         # Índice del dataset para navegar por paciente y corte (si data/ existe)
         self.indice = build_index() if DATA_DIR.exists() else pd.DataFrame()
@@ -98,6 +114,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         """Borra todo lo calculado (se llama al cargar un corte nuevo)."""
         self.raw = self.gt = self.pre = self.brain = self.feats = None
         self.base = self.prop = self.cv = self.metricas = self.descriptores = None
+        self.ml = self.prob = None
 
     def actualizar_botones(self):
         """Habilita cada paso solo si el anterior ya se hizo (respeta el orden del pipeline)."""
@@ -187,7 +204,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.ruta = ruta
         self.lblArchivo.setText(ruta.name)
         self.dibujar(self.vistaOriginal, [("FLAIR original (rojo: máscara real)", self.raw, None, [(self.gt, ROJO)])])
-        for v in (self.vistaPre, self.vistaMapa, self.vistaSegmentacion):
+        for v in (self.vistaPre, self.vistaMapa, self.vistaSegmentacion, self.vistaProb):
             v.clear()
         self.tablaMetricas.setRowCount(0)
         self.tablaDescriptores.setRowCount(0)
@@ -213,9 +230,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     # ---------- 3. Mapas de características ----------
     def calcular_mapas(self):
-        """Calcula los 12 mapas de la etapa 2 sobre la imagen preprocesada."""
+        """Calcula los mapas de la etapa 2 (12, o 20 con la wavelet multiescala) sobre la imagen preprocesada."""
         self.ocupado(True)
-        self.feats = compute_features(self.pre)
+        self.feats = calcular_features(self.pre)
         self.ocupado(False)
         self.tabsGraficos.setCurrentWidget(self.tabMapas)
         self.mostrar_mapa()
@@ -228,39 +245,82 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         if self.feats is None:
             return
         k = self.comboMapa.currentIndex()
-        self.dibujar(self.vistaMapa, [(FEATURE_NAMES[k], self.feats[..., k], "viridis", [(self.gt, ROJO)])])
+        self.dibujar(self.vistaMapa, [(NOMBRES[k], self.feats[..., k], "viridis", [(self.gt, ROJO)])])
 
     # ---------- 4. Segmentación ----------
+    def modelo_elegido(self):
+        """Devuelve (nombre, dict del modelo) del combo, cargándolo del disco la primera vez; o (None, None)."""
+        ruta = self.comboModelo.currentData()
+        if ruta is None:
+            return None, None
+        if ruta not in self.modelos:
+            self.modelos[ruta] = joblib.load(ruta)
+        return self.comboModelo.currentText(), self.modelos[ruta]
+
+    def segmentar_modelo(self, m):
+        """Probabilidad por píxel y máscara del modelo supervisado, con su umbral y área mínima (etapa 7)."""
+        if m["n_mapas"] != self.feats.shape[-1]:
+            raise ValueError(f"el modelo usa {m['n_mapas']} mapas y se calcularon {self.feats.shape[-1]}")
+        brain = self.brain if self.brain.sum() >= MIN_PIXELS_CEREBRO else np.zeros_like(self.brain)
+        self.prob = probabilidad(m["modelo"], m["columnas"], brain, self.feats[brain])
+        self.ml = segmentar(self.prob, m["umbral"], m["area_min"])
+
     def segmentar(self):
         """Línea base (Otsu), k-means sobre las features elegidas y su refinamiento con Chan-Vese (como en la etapa 5)."""
         self.ocupado(True)
         ref = self.feats[..., IDX_INT]                       # intensidad: elige el cluster tumor y guía a Chan-Vese
         self.base = postprocess(segment_baseline(self.raw))
         self.prop = postprocess(segment(self.feats[..., IDX_SEL], brain=self.brain, ref=ref))
-        self.cv = refine_chan_vese(ref, self.prop, self.brain)
+        # si k-means no dejó nada no hay contorno inicial para Chan-Vese (mismo criterio que etapa5_final)
+        self.cv = refine_chan_vese(ref, self.prop, self.brain) if self.prop.any() else self.prop.copy()
+        nombre, m = self.modelo_elegido()
+        self.ml = self.prob = None
+        if m is not None:
+            try:
+                self.segmentar_modelo(m)
+            except ValueError as e:
+                QMessageBox.warning(self, "Modelo", f"No se puede usar {nombre}: {e}")
+                nombre = None
         self.ocupado(False)
-        self.dibujar(self.vistaSegmentacion, [
+        paneles = [
             ("Máscara real (GT)", self.raw, None, [(self.gt, ROJO)]),
             ("Línea base (Otsu)", self.raw, None, [(self.gt, ROJO), (self.base, AMARILLO)]),
             ("k-means", self.raw, None, [(self.gt, ROJO), (self.prop, VERDE)]),
             ("k-means + Chan-Vese", self.raw, None, [(self.gt, ROJO), (self.cv, CELESTE)]),
-        ])
+        ]
+        msg = (f"Segmentado: Otsu = {self.base.sum()} px, k-means = {self.prop.sum()} px, "
+               f"k-means + Chan-Vese = {self.cv.sum()} px")
+        if self.ml is not None:
+            paneles.append((f"Modelo {nombre}", self.raw, None, [(self.gt, ROJO), (self.ml, MAGENTA)]))
+            self.dibujar(self.vistaProb, [(f"P(tumor) {nombre} (umbral {m['umbral']}, área mín. {m['area_min']} px)",
+                                           self.prob, "viridis", [(self.gt, ROJO), (self.ml, MAGENTA)])])
+            msg += (f", {nombre} = {self.ml.sum()} px. Ojo: el modelo final se entrenó con todos los pacientes, "
+                    "así que en cortes del dataset sus métricas son optimistas")
+        self.dibujar(self.vistaSegmentacion, paneles)
         self.tabsGraficos.setCurrentWidget(self.tabSegm)
         self.barraProgreso.setValue(80)
-        self.log(f"Segmentado: Otsu = {self.base.sum()} px, k-means = {self.prop.sum()} px, "
-                 f"k-means + Chan-Vese = {self.cv.sum()} px.")
+        self.log(msg + ".")
         self.actualizar_botones()
 
     # ---------- 5. Resultados ----------
     def calcular_metricas(self):
         """Dice, IoU, sensibilidad y especificidad (etapa 5) y descriptores del tumor (etapa 6)."""
-        metodos = (("Otsu", self.base), ("k-means", self.prop), ("k-means + Chan-Vese", self.cv))
+        metodos = [("Otsu", self.base), ("k-means", self.prop), ("k-means + Chan-Vese", self.cv)]
+        if self.ml is not None:
+            metodos.append((self.comboModelo.currentText(), self.ml))
         self.metricas = {m: evaluate(p, self.gt) for m, p in metodos}
-        # La máscara predicha es la del método final (k-means + Chan-Vese), igual que en la etapa 6
+        # Descriptores de la GT, de k-means + Chan-Vese (método del TPI) y del modelo si segmentó algo
         self.descriptores = {"GT": compute_descriptors(self.pre, self.gt),
-                             "Predicha": compute_descriptors(self.pre, self.cv)}
+                             "k-means + Chan-Vese": compute_descriptors(self.pre, self.cv)}
+        if self.ml is not None and self.ml.any():
+            self.descriptores[self.comboModelo.currentText()] = compute_descriptors(self.pre, self.ml)
+        # las columnas de las tablas dependen de cuántos métodos hay
+        self.tablaMetricas.setColumnCount(1 + len(self.metricas))
+        self.tablaMetricas.setHorizontalHeaderLabels(["Métrica", *self.metricas])
+        self.tablaDescriptores.setColumnCount(1 + len(self.descriptores))
+        self.tablaDescriptores.setHorizontalHeaderLabels(["Descriptor", *self.descriptores])
         self.llenar_tabla(self.tablaMetricas, METRICAS, *self.metricas.values())
-        self.llenar_tabla(self.tablaDescriptores, DESCRIPTORS, self.descriptores["GT"], self.descriptores["Predicha"])
+        self.llenar_tabla(self.tablaDescriptores, DESCRIPTORS, *self.descriptores.values())
         self.tabsGraficos.setCurrentWidget(self.tabMetricas)
         self.barraProgreso.setValue(100)
         self.log("Dice: " + " | ".join(f"{m} = {d['Dice']:.3f}" for m, d in self.metricas.items()))

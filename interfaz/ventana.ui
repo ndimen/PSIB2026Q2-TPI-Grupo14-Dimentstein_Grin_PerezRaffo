@@ -168,9 +168,19 @@
             <item>
              <widget class="QPushButton" name="btnSegmentar">
               <property name="text">
-               <string>Segmentar (Otsu, k-means y Chan-Vese)</string>
+               <string>Segmentar (métodos básicos y modelo)</string>
               </property>
              </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="labelModelo">
+              <property name="text">
+               <string>Modelo supervisado</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QComboBox" name="comboModelo"/>
             </item>
            </layout>
           </widget>
@@ -258,6 +268,16 @@
          <layout class="QVBoxLayout" name="layout_tabSegm">
           <item>
            <widget class="GraphicsLayoutWidget" name="vistaSegmentacion" native="true"/>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="tabProb">
+         <attribute name="title">
+          <string>Probabilidad</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="layout_tabProb">
+          <item>
+           <widget class="GraphicsLayoutWidget" name="vistaProb" native="true"/>
           </item>
          </layout>
         </widget>
