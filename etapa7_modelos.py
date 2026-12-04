@@ -169,8 +169,8 @@ if __name__ == "__main__":
     ax2 = ax.twinx()
     ax2.plot(red.validation_scores_, color="C1", label="exactitud (validación)")
     ax2.set_ylabel("exactitud")
-    fig.legend(loc="center right")
-    fig.tight_layout()
+    fig.legend(loc="upper center", ncol=2, frameon=False)
+    fig.subplots_adjust(top=0.85)
     fig.savefig(f"{out_demo}/curva_perdida_mlp.png", dpi=150)
     plt.close(fig)
 
