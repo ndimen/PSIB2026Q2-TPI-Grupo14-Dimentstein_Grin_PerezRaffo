@@ -154,6 +154,18 @@ def segmentar(prob, umbral, area_min):
 
 
 # ---------------------------------------------------------------- umbral y predicción (paso 7)
+def conteos(pred, gt):
+    """Píxeles de intersección, predichos y reales de un corte (para el Dice 3D por paciente)."""
+    return dict(inter=int((pred & gt).sum()), n_pred=int(pred.sum()), n_gt=int(gt.sum()))
+
+
+def dice_3d(df, claves):
+    """Dice volumétrico por paciente: suma los píxeles de todos sus cortes y calcula un solo Dice.
+    Cada error pesa según su tamaño (una mancha chica en un corte sano cuesta poco, perder un tumor cuesta mucho)."""
+    s = df.groupby(claves + ["patient"])[["inter", "n_pred", "n_gt"]].sum()
+    den = s["n_pred"] + s["n_gt"]
+    # paciente sin tumor y sin predicción: acierto perfecto
+    return (2 * s["inter"] / den).where(den > 0, 1.0)
 
 def dividir_por_paciente(indice, idx_train, frac_val=0.2, seed=0):
     """Separa los cortes de train en ajuste y validación interna, por paciente."""
@@ -180,15 +192,14 @@ def elegir_umbral(modelo, columnas, indice, idx_val):
             for a in GRID_AREA:
                 pred = base if base.sum() >= a else vacio
                 filas.append(dict(umbral=u, area_min=a, patient=pac, has_tumor=tumor,
-                                  Dice=evaluate(pred, gt)["Dice"]))
+                                  Dice=evaluate(pred, gt)["Dice"], **conteos(pred, gt)))
     df = pd.DataFrame(filas)
     # 1) umbral = calidad del borde: Dice por paciente solo en cortes CON tumor y sin regla de área
     seg = (df[df.has_tumor & (df.area_min == 0)].groupby(["umbral", "patient"])["Dice"].mean()
            .groupby("umbral").mean())
     u = seg.idxmax()
-    # 2) área mínima = detección de cortes sanos: con ese umbral fijo, Dice por paciente en TODOS los cortes
-    tabla = (df.groupby(["umbral", "area_min", "patient"])["Dice"].mean()
-             .groupby(["umbral", "area_min"]).mean())
+    # 2) área mínima = detección de cortes sanos: con ese umbral fijo, Dice 3D medio por paciente
+    tabla = dice_3d(df, ["umbral", "area_min"]).groupby(["umbral", "area_min"]).mean()
     a = tabla.loc[u].idxmax()
     return float(u), int(a), tabla
 
@@ -205,7 +216,7 @@ def predecir_fold(modelos, indice, idx_test, fold):
             pred = segmentar(prob, m["umbral"], m["area_min"])
             # mismo formato que los CSV de etapa5_final para comparar en los mismos folds
             filas.append(dict(metodo=nombre, patient=r.patient, slice=r.slice, fold=fold,
-                              has_tumor=bool(r.has_tumor), **evaluate(pred, gt)))
+                              has_tumor=bool(r.has_tumor), **evaluate(pred, gt), **conteos(pred, gt)))
         if n % 200 == 0:
             print(f"  fold {fold}: {n}/{len(idx_test)} cortes de test", flush=True)
     return pd.DataFrame(filas)
@@ -255,7 +266,7 @@ def graficar_grilla(tabla, ruta, nombre):
     ax.set_yticks(range(len(g.index)), g.index)
     ax.set_xlabel("área mínima (px)")
     ax.set_ylabel("umbral de probabilidad")
-    ax.set_title(f"Dice medio por paciente en validación ({nombre})")
+    ax.set_title(f"Dice 3D medio por paciente en validación ({nombre})")
     fig.colorbar(im, ax=ax)
     fig.tight_layout()
     fig.savefig(ruta, dpi=150)
@@ -306,4 +317,9 @@ if __name__ == "__main__":
     con = res[res.has_tumor].groupby("metodo")["Dice"].mean()
     fp = res[~res.has_tumor].groupby("metodo")["Dice"].apply(lambda d: (d < 1).mean())
     print(pd.DataFrame({"Dice_cortes_con_tumor": con, "FP_en_cortes_sanos": fp}).round(3))
+    # Dice 3D por paciente (métrica principal), solo para los métodos que tienen los conteos
+    con_conteos = res.dropna(subset=["inter"]) if "inter" in res else res.iloc[:0]
+    if len(con_conteos):
+        print("Dice 3D medio por paciente:")
+        print(dice_3d(con_conteos, ["metodo"]).groupby("metodo").mean().round(3))
     print(f"tiempo total: {(time.time() - t0) / 60:.1f} min")
