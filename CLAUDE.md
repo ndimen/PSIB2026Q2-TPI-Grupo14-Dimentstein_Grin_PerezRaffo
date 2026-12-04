@@ -16,7 +16,8 @@ Integrantes: Nicolás Dimentstein (Nico), Ramiro Grin (Rama) y Joaquín Pérez R
 - **No cambiar `FEATURE_NAMES` ni `compute_features`** (los 12 mapas del TPI): los usan las etapas 3, 5 y 6, `figuras_informe.py` y la interfaz. Los 20 mapas están en `ALL_FEATURE_NAMES` y `compute_all_features`.
 - Folds: siempre `folds_por_paciente(indice, 5)` de `utils_cv.py`, para que todos los experimentos usen los mismos pacientes de test.
 - Los CSV por corte tienen el formato `metodo, patient, slice, fold, has_tumor, Dice, IoU, sensibilidad, especificidad, inter, n_pred, n_gt`.
-- `results/final/cache/` y `results/final/modelos/` están en `.gitignore` (pesan GB). No subir los archivos `*_demo.*`.
+- `results/final/cache/` y `results/final/modelos/` están en `.gitignore` (pesan GB). El resto de `results/final/` sí se sube (CSV y figuras de los experimentos).
+- Los resultados de la demo de etapa7 (`*_demo.csv` y las `grilla_umbral_*.png`) están subidos solo como prueba de que el código funciona: no usarlos en el informe. La corrida definitiva (`completo`) los reemplaza: las grillas se pisan y los CSV sin `_demo` son los que valen.
 - Se trabaja sobre `main`. En esta PC con Windows, `git pull` y `git push` fallan por el certificado SSL: usar `git -c http.sslBackend=schannel pull` (o `push`).
 
 ## Decisiones tomadas

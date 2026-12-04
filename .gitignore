@@ -17,7 +17,6 @@ Thumbs.db
 .vscode/
 .idea/
 
-results/final # sacar despues
 results/final/modelos/
 results/final/cache/
 results/final/demo_mlp/
