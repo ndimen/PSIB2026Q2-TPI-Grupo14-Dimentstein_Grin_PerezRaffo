@@ -142,6 +142,16 @@ class Ui_MainWindow(object):
 
         self.layout_grupoSegm.addWidget(self.btnSegmentar)
 
+        self.labelModelo = QLabel(self.grupoSegm)
+        self.labelModelo.setObjectName(u"labelModelo")
+
+        self.layout_grupoSegm.addWidget(self.labelModelo)
+
+        self.comboModelo = QComboBox(self.grupoSegm)
+        self.comboModelo.setObjectName(u"comboModelo")
+
+        self.layout_grupoSegm.addWidget(self.comboModelo)
+
 
         self.layoutPanel.addWidget(self.grupoSegm)
 
@@ -211,6 +221,16 @@ class Ui_MainWindow(object):
         self.layout_tabSegm.addWidget(self.vistaSegmentacion)
 
         self.tabsGraficos.addTab(self.tabSegm, "")
+        self.tabProb = QWidget()
+        self.tabProb.setObjectName(u"tabProb")
+        self.layout_tabProb = QVBoxLayout(self.tabProb)
+        self.layout_tabProb.setObjectName(u"layout_tabProb")
+        self.vistaProb = GraphicsLayoutWidget(self.tabProb)
+        self.vistaProb.setObjectName(u"vistaProb")
+
+        self.layout_tabProb.addWidget(self.vistaProb)
+
+        self.tabsGraficos.addTab(self.tabProb, "")
         self.tabMetricas = QWidget()
         self.tabMetricas.setObjectName(u"tabMetricas")
         self.layout_tabMetricas = QVBoxLayout(self.tabMetricas)
@@ -329,7 +349,8 @@ class Ui_MainWindow(object):
         self.btnMapas.setText(QCoreApplication.translate("MainWindow", u"Calcular mapas", None))
         self.labelMapa.setText(QCoreApplication.translate("MainWindow", u"Mapa a visualizar", None))
         self.grupoSegm.setTitle(QCoreApplication.translate("MainWindow", u"4. Segmentaci\u00f3n", None))
-        self.btnSegmentar.setText(QCoreApplication.translate("MainWindow", u"Segmentar (Otsu, k-means y Chan-Vese)", None))
+        self.btnSegmentar.setText(QCoreApplication.translate("MainWindow", u"Segmentar (m\u00e9todos b\u00e1sicos y modelo)", None))
+        self.labelModelo.setText(QCoreApplication.translate("MainWindow", u"Modelo supervisado", None))
         self.grupoResultados.setTitle(QCoreApplication.translate("MainWindow", u"5. Resultados", None))
         self.btnMetricas.setText(QCoreApplication.translate("MainWindow", u"Calcular m\u00e9tricas", None))
         self.btnExportar.setText(QCoreApplication.translate("MainWindow", u"Exportar CSV", None))
@@ -337,6 +358,7 @@ class Ui_MainWindow(object):
         self.tabsGraficos.setTabText(self.tabsGraficos.indexOf(self.tabPre), QCoreApplication.translate("MainWindow", u"Preprocesada", None))
         self.tabsGraficos.setTabText(self.tabsGraficos.indexOf(self.tabMapas), QCoreApplication.translate("MainWindow", u"Mapas", None))
         self.tabsGraficos.setTabText(self.tabsGraficos.indexOf(self.tabSegm), QCoreApplication.translate("MainWindow", u"Segmentaci\u00f3n", None))
+        self.tabsGraficos.setTabText(self.tabsGraficos.indexOf(self.tabProb), QCoreApplication.translate("MainWindow", u"Probabilidad", None))
         ___qtablewidgetitem = self.tablaMetricas.horizontalHeaderItem(0)
         ___qtablewidgetitem.setText(QCoreApplication.translate("MainWindow", u"M\u00e9trica", None))
         ___qtablewidgetitem1 = self.tablaMetricas.horizontalHeaderItem(1)
