@@ -35,7 +35,7 @@ Integrantes: Nicolás Dimentstein (Nico), Ramiro Grin (Rama) y Joaquín Pérez R
 | Viernes 4/12 | Nico (lo hizo Rama) | Agregar `**conteos(pred, gt)` en `etapa5_final.py` y `etapa5_multiotsu.py`, volver a correrlos y subir los CSV (Dice 3D para E0, E1 y E2) | ✅ Hecho. `etapa5_final.py` ahora corre en paralelo por corte (~35 min en vez de ~6 h, mismo resultado) |
 | Sábado mañana | Joaquín | Corrida definitiva: `python etapa7_modelos.py completo` (20 mapas, RF y MLP, 5 folds), después `final` para la interfaz | Pendiente. Ver "Notas para la corrida definitiva" |
 | Sábado | Joaquín | Variante "modelo + Chan-Vese": el modelo detecta y Chan-Vese ajusta el borde | Pendiente |
-| Sábado tarde | Rama | **E7**: importancia por permutación agrupada por familia con `results/final/modelos/E4_rf_fold{k}.joblib` y los píxeles de test de cada fold (`muestrear_cortes(indice, te)`), sin otra pasada completa. Si hay tiempo, ablation: sacar una familia y reentrenar | Pendiente |
+| Sábado tarde | Rama | **E7**: importancia por permutación agrupada por familia con `results/final/modelos/E4_rf_fold{k}.joblib` y los píxeles de test de cada fold (`muestrear_cortes(indice, te)`), sin otra pasada completa. Si hay tiempo, ablation: sacar una familia y reentrenar | ✅ Script listo (`etapa9_importancia.py`), probado con la demo. Lo corre Joaquín después de `completo`: `python etapa9_importancia.py ablacion` |
 | Sábado tarde | Nico | Estadística (paso 9): Wilcoxon pareado por paciente con Holm en E0–E2, E1–E2, E2–E4, E3–E4, E4–E5 y E6 aprox–detalle, más IC 95 % por bootstrap de pacientes (1000). Figuras: boxplot de Dice 3D por método, Dice por tercil de tamaño de tumor, FP en cortes sanos y 3 casos visuales | ✅ Script listo (`etapa8_resultados.py`, lo hizo Rama). Falta correrlo con el `metricas_por_corte_modelos.csv` definitivo: `python etapa8_resultados.py` |
 | Sábado noche y domingo | Todos | Informe y presentación. Rama: Desarrollo (acondicionamiento, mapas, wavelet, RF). Nico: Estado del arte, Problemática (con el link de Kaggle) y Resultados | Pendiente |
 
@@ -46,6 +46,7 @@ Integrantes: Nicolás Dimentstein (Nico), Ramiro Grin (Rama) y Joaquín Pérez R
 - Tiempo estimado de `completo`: varias horas (unas 4–6 h). La predicción de un RF tarda ~0,17 s por corte con `n_jobs=-1`, y por fold se predicen ~600 cortes de validación y ~800 de test con 4 RF; además el ajuste del umbral y el entrenamiento con 200 000 filas.
 - Disco: cada RF de fold con 200 000 filas puede pesar ~100 MB; con 4 RF y 5 folds son unos 2 GB en `results/final/modelos/`.
 - Si se agrega la variante "modelo + Chan-Vese", sumarla a `COMPARACIONES` y `METODOS_CASOS` en `etapa8_resultados.py`. El script toma solo cualquier método nuevo del CSV para las tablas y figuras.
+- Después de `completo`, correr `python etapa9_importancia.py ablacion` (E7) en la misma máquina, porque usa los `E4_rf_fold{k}.joblib`, que no están en git. Estimado: menos de 1 h (la permutación solo predice; la ablation reentrena 5 RF por fold). Subir `results/final/importancia/`.
 - En `etapa8_resultados.py` el tercil se calcula sobre el volumen tumoral del paciente (suma de `n_gt`), para que coincida con la unidad del Dice 3D. Los casos visuales son el mejor, el mediano y el peor paciente según `E4_rf`, en el corte con más tumor.
 
 ## Resultados provisorios
@@ -55,6 +56,7 @@ Integrantes: Nicolás Dimentstein (Nico), Ramiro Grin (Rama) y Joaquín Pérez R
 - La corrida nueva de E0/E2 coincide con la anterior salvo en 14 cortes de E2 y 18 de Multi-Otsu, casi todas mínimas. No se verificó la causa: probablemente redondeos de k-means con otra cantidad de hilos y el arreglo de `preprocess` del commit 7c0751b.
 - Con 12 mapas (Joaquín, 5 folds): el MLP detecta mucho mejor los cortes sanos que E2 (FP 20 % vs 98 %), pero en cortes con tumor segmenta peor (Dice 0.555 vs 0.625) porque se queda corto en el borde. Por eso se propone "modelo + Chan-Vese".
 - Demo con 20 mapas (fold 0, 8 pacientes de train y 3 de test, solo sirve para comprobar que el código funciona), Dice 3D por paciente: E3_rf 0.491, E4_rf 0.448, E5_mlp 0.515, E6_rf_aprox 0.331, E6_rf_detalle 0.193.
+- E7 en la demo (solo prueba que funciona): la familia que más pesa es región (caída del AUC por píxel 0.24 al permutarla, 0.04 al sacarla), después textura y wavelet aproximación; gradientes casi no aporta. La ablation reproduce exactamente el RF de etapa7 (mismos píxeles y semilla).
 - Cada RF pesa 20–35 MB con unas 45 000 filas. Con 200 000 filas, 5 folds y 4 RF, `results/final/modelos/` puede llegar a varios GB, y la predicción de los RF tarda más que la del MLP.
 
 ## Último mensaje de Rama al grupo (viernes 4/12)

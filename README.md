@@ -36,7 +36,7 @@ Para el final se agregan clasificadores supervisados por píxel, una wavelet mul
 | E4 | Random Forest con los 20 mapas | `etapa7_modelos.py` |
 | E5 | MLP con los 20 mapas | `etapa7_modelos.py` |
 | E6 | Random Forest solo con la aproximación wavelet vs. solo con el detalle wavelet | `etapa7_modelos.py` |
-| E7 | Importancia por permutación agrupada por familia de mapas (sobre E4) y ablation | en desarrollo |
+| E7 | Importancia por permutación agrupada por familia de mapas (sobre E4) y ablation | script listo (`etapa9_importancia.py`), falta correrlo con los modelos definitivos |
 
 Comparaciones estadísticas planificadas: Wilcoxon pareado por paciente con corrección de Holm (E0–E2, E1–E2, E2–E4, E3–E4, E4–E5 y E6 aproximación–detalle) e IC 95 % por bootstrap de pacientes (1000 remuestreos).
 
@@ -78,6 +78,7 @@ data/
 | `utils_cv.py` | `folds_por_paciente` (los mismos 5 folds para todos los experimentos), `fold_de_cada_corte` y `por_paciente`. |
 | `etapa6_descriptores.py` | `compute_descriptors`: forma e intensidad del tumor con la máscara real y la predicha, y su concordancia. |
 | `etapa7_modelos.py` | Modelos supervisados (E3–E6): caché de mapas por corte (`armar_cache`, en paralelo), muestreo de píxeles, `entrenar_rf`, `entrenar_mlp`, elección de umbral y área mínima, predicción por fold, `conteos` y `dice_3d`. |
+| `etapa9_importancia.py` | E7: importancia por permutación de cada familia de mapas en el RF de E4 (carga `E4_rf_fold{k}.joblib`, sin reentrenar) y, con `ablacion`, RF reentrenado sin cada familia. Métricas por píxel sobre los pacientes de test de cada fold: caída del AUC y del Dice por píxel. |
 | `etapa8_resultados.py` | Estadística y figuras del final: Dice 3D por paciente, Dice en cortes con tumor y % de cortes sanos con FP, IC 95 % por bootstrap de pacientes, Wilcoxon pareado con Holm, boxplot, Dice 3D por tercil de volumen tumoral, FP en cortes sanos y casos visuales. |
 | `figuras_informe.py` | Tests de Wilcoxon, análisis por tamaño de tumor y figuras del informe. |
 | `interfaz/` | Interfaz gráfica (ver [`interfaz/README.md`](interfaz/README.md)). |
@@ -120,9 +121,10 @@ python etapa7_modelos.py cache       # solo arma el caché de 20 mapas de todos 
 python etapa7_modelos.py completo    # E3-E6, 5 folds (varias horas)           -> results/final/metricas_por_corte_modelos.csv
 python etapa7_modelos.py final       # modelos entrenados con todos los pacientes, para la interfaz
 python etapa8_resultados.py          # estadística y figuras                   -> results/final/resultados/
+python etapa9_importancia.py ablacion # E7: permutación + ablation por familia   -> results/final/importancia/
 ```
 
-`completo` y `final` arman primero el caché que falte (igual que `cache`). `python etapa8_resultados.py demo` prueba la estadística con los CSV de la demo y guarda en `results/final/resultados_demo/`.
+`completo` y `final` arman primero el caché que falte (igual que `cache`). `python etapa8_resultados.py demo` prueba la estadística con los CSV de la demo y guarda en `results/final/resultados_demo/`. `etapa9_importancia.py` necesita los `E4_rf_fold{k}.joblib` de `completo` (están en `.gitignore`, así que se corre en la misma máquina); sin `ablacion` solo hace la permutación. `python etapa9_importancia.py demo ablacion` lo prueba con el modelo de la demo.
 
 Todos los CSV de `results/final/metricas_por_corte_*.csv` tienen el mismo formato: `metodo, patient, slice, fold, has_tumor, Dice, IoU, sensibilidad, especificidad, inter, n_pred, n_gt`. Las columnas `inter`, `n_pred` y `n_gt` permiten calcular el Dice 3D con `dice_3d(df, ["metodo"])` de `etapa7_modelos.py`.
 
