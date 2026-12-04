@@ -77,7 +77,8 @@ data/
 | `etapa5_multiotsu.py` | E1 (Multi-Otsu 3 y 4 clases) sobre todos los cortes -> `results/final/metricas_por_corte_multiotsu.csv`. |
 | `utils_cv.py` | `folds_por_paciente` (los mismos 5 folds para todos los experimentos), `fold_de_cada_corte` y `por_paciente`. |
 | `etapa6_descriptores.py` | `compute_descriptors`: forma e intensidad del tumor con la máscara real y la predicha, y su concordancia. |
-| `etapa7_modelos.py` | Modelos supervisados (E3–E6): caché de mapas por corte, muestreo de píxeles, `entrenar_rf`, `entrenar_mlp`, elección de umbral y área mínima, predicción por fold, `conteos` y `dice_3d`. |
+| `etapa7_modelos.py` | Modelos supervisados (E3–E6): caché de mapas por corte (`armar_cache`, en paralelo), muestreo de píxeles, `entrenar_rf`, `entrenar_mlp`, elección de umbral y área mínima, predicción por fold, `conteos` y `dice_3d`. |
+| `etapa8_resultados.py` | Estadística y figuras del final: Dice 3D por paciente, Dice en cortes con tumor y % de cortes sanos con FP, IC 95 % por bootstrap de pacientes, Wilcoxon pareado con Holm, boxplot, Dice 3D por tercil de volumen tumoral, FP en cortes sanos y casos visuales. |
 | `figuras_informe.py` | Tests de Wilcoxon, análisis por tamaño de tumor y figuras del informe. |
 | `interfaz/` | Interfaz gráfica (ver [`interfaz/README.md`](interfaz/README.md)). |
 | `results/` | Tablas (CSV) y figuras generadas por cada etapa. Las de la validación final están en `results/final/`. |
@@ -112,12 +113,16 @@ python figuras_informe.py          # tests y figuras del informe      -> results
 ### Validación final (ampliación)
 
 ```bash
-python etapa5_final.py               # E0 y E2, 5 folds               -> results/final/*_baselines.*
-python etapa5_multiotsu.py           # E1, 5 folds                    -> results/final/*_multiotsu.*
+python etapa5_final.py               # E0 y E2, 5 folds, en paralelo (~35 min) -> results/final/*_baselines.*
+python etapa5_multiotsu.py           # E1, 5 folds (~2 h)                      -> results/final/*_multiotsu.*
 python etapa7_modelos.py demo        # prueba chica (fold 0, 11 pacientes, ~7 min)
-python etapa7_modelos.py completo    # E3-E6, 5 folds (varias horas)  -> results/final/metricas_por_corte_modelos.csv
+python etapa7_modelos.py cache       # solo arma el caché de 20 mapas de todos los cortes, en paralelo
+python etapa7_modelos.py completo    # E3-E6, 5 folds (varias horas)           -> results/final/metricas_por_corte_modelos.csv
 python etapa7_modelos.py final       # modelos entrenados con todos los pacientes, para la interfaz
+python etapa8_resultados.py          # estadística y figuras                   -> results/final/resultados/
 ```
+
+`completo` y `final` arman primero el caché que falte (igual que `cache`). `python etapa8_resultados.py demo` prueba la estadística con los CSV de la demo y guarda en `results/final/resultados_demo/`.
 
 Todos los CSV de `results/final/metricas_por_corte_*.csv` tienen el mismo formato: `metodo, patient, slice, fold, has_tumor, Dice, IoU, sensibilidad, especificidad, inter, n_pred, n_gt`. Las columnas `inter`, `n_pred` y `n_gt` permiten calcular el Dice 3D con `dice_3d(df, ["metodo"])` de `etapa7_modelos.py`.
 

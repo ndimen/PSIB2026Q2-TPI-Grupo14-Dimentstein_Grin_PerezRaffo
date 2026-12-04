@@ -10,6 +10,7 @@ from etapa0_datos import build_index, load_flair, load_mask
 from etapa1_preprocesamiento import brain_mask, preprocess
 from etapa4_segmentacion import segment_baseline, segment_multiotsu, postprocess
 from etapa5_validacion import evaluate  # misma métrica que el TPI (maneja cortes sanos)
+from etapa7_modelos import conteos, dice_3d  # píxeles por corte para el Dice 3D por paciente
 from utils_cv import folds_por_paciente, fold_de_cada_corte, por_paciente
 
 # carpeta de salida de tablas y figuras de la validación final
@@ -58,7 +59,7 @@ def validar_multiotsu(indice, fold_corte):
         for metodo, pred in preds.items():
             filas.append(dict(metodo=metodo, patient=r.patient, slice=r.slice,
                               fold=int(fold_corte.iloc[n]), has_tumor=bool(r.has_tumor),
-                              **evaluate(pred, gt)))
+                              **evaluate(pred, gt), **conteos(pred, gt)))
         # progreso cada 200 cortes
         if n % 200 == 0:
             print(f"{n}/{len(indice)} cortes", flush=True)
@@ -111,6 +112,9 @@ if __name__ == "__main__":
     resumen = pac.groupby("metodo")[METRICAS].agg(["mean", "std"])
     # Dice solo en cortes con tumor, comparable con el TPI
     resumen[("Dice_cortes_con_tumor", "mean")] = res[res.has_tumor].groupby("metodo")["Dice"].mean()
+    # métrica principal del final: Dice 3D por paciente (media y desvío entre pacientes)
+    d3 = dice_3d(res, ["metodo"]).groupby("metodo")
+    resumen[("Dice_3D", "mean")], resumen[("Dice_3D", "std")] = d3.mean(), d3.std()
     resumen.to_csv(f"{OUT}/resumen_multiotsu.csv")
     print(resumen.round(3))
 

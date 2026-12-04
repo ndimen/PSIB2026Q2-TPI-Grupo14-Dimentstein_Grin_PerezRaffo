@@ -2,6 +2,7 @@
 import os
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 import matplotlib
 matplotlib.use("Agg")  # backend sin ventanas: solo se guardan archivos, nunca plt.show
 import matplotlib.pyplot as plt
@@ -12,6 +13,7 @@ from etapa2_mapas import compute_features, FEATURE_NAMES
 from etapa3_seleccion import SELECTED_FEATURES
 from etapa4_segmentacion import segment_baseline, segment, postprocess, refine_chan_vese
 from etapa5_validacion import evaluate, INTENSITY_COL  # misma métrica que el TPI (maneja cortes sanos)
+from etapa7_modelos import conteos, dice_3d  # píxeles por corte para el Dice 3D por paciente
 from utils_cv import folds_por_paciente, fold_de_cada_corte, por_paciente
 
 # carpeta de salida de tablas y figuras de la validación final
@@ -40,35 +42,39 @@ def pred_e2(feats, brain, idx_sel):
     return refine_chan_vese(ref, prop, brain)
 
 
-def validar_baselines(indice, fold_corte):
-    """Recorre todos los cortes una sola vez, aplica E0 y E2 y devuelve un DataFrame largo."""
+def evaluar_corte(r, fold, idx_sel):
+    """Aplica E0 y E2 a un corte y devuelve sus filas (una por método)."""
+    # lectura del corte y de su máscara real (binarizada)
+    raw = load_flair(r.img_path)
+    gt = load_mask(r.mask_path) > 0
+    # máscara del cerebro: se calcula una vez por corte
+    brain = brain_mask(raw)
+    if brain.sum() < MIN_PIXELS_CEREBRO:
+        # corte en blanco: no hay cerebro, ambos métodos predicen vacío (evita Otsu/k-means sobre nada)
+        vacio = np.zeros_like(gt, dtype=bool)
+        preds = {"E0_otsu": vacio, "E2_kmeans_chanvese": vacio}
+    else:
+        # mapas calculados UNA vez por corte y reutilizados por ambos métodos
+        feats = compute_features(preprocess(raw))
+        preds = {"E0_otsu": pred_e0(raw),
+                 "E2_kmeans_chanvese": pred_e2(feats, brain, idx_sel)}
+    # un registro por (método, corte) con su paciente y su fold
+    return [dict(metodo=metodo, patient=r.patient, slice=r.slice, fold=fold,
+                 has_tumor=bool(r.has_tumor), **evaluate(pred, gt), **conteos(pred, gt))
+            for metodo, pred in preds.items()]
+
+
+def validar_baselines(indice, fold_corte, n_jobs=-1):
+    """Aplica E0 y E2 a todos los cortes y devuelve un DataFrame largo.
+    Los cortes son independientes: se procesan en paralelo (n_jobs procesos; -1 = todos los núcleos).
+    El resultado es el mismo que en serie (k-means tiene semilla fija) y sale en el orden del índice."""
     # posiciones de las columnas de los mapas seleccionados
     idx_sel = [FEATURE_NAMES.index(n) for n in SELECTED_FEATURES]
-    filas = []
-    for n, r in enumerate(indice.itertuples()):
-        # lectura del corte y de su máscara real (binarizada)
-        raw = load_flair(r.img_path)
-        gt = load_mask(r.mask_path) > 0
-        # máscara del cerebro: se calcula una vez por corte
-        brain = brain_mask(raw)
-        if brain.sum() < MIN_PIXELS_CEREBRO:
-            # corte en blanco: no hay cerebro, ambos métodos predicen vacío (evita Otsu/k-means sobre nada)
-            vacio = np.zeros_like(gt, dtype=bool)
-            preds = {"E0_otsu": vacio, "E2_kmeans_chanvese": vacio}
-        else:
-            # mapas calculados UNA vez por corte y reutilizados por ambos métodos
-            feats = compute_features(preprocess(raw))
-            preds = {"E0_otsu": pred_e0(raw),
-                     "E2_kmeans_chanvese": pred_e2(feats, brain, idx_sel)}
-        # un registro por (método, corte) con su paciente y su fold
-        for metodo, pred in preds.items():
-            filas.append(dict(metodo=metodo, patient=r.patient, slice=r.slice,
-                              fold=int(fold_corte.iloc[n]), has_tumor=bool(r.has_tumor),
-                              **evaluate(pred, gt)))
-        # progreso cada 200 cortes
-        if n % 200 == 0:
-            print(f"{n}/{len(indice)} cortes", flush=True)
-    return pd.DataFrame(filas)
+    tareas = (delayed(evaluar_corte)(r, int(fold_corte.iloc[n]), idx_sel)
+              for n, r in enumerate(indice.itertuples()))
+    # verbose=5 informa el avance (cortes terminados y tiempo transcurrido)
+    filas = Parallel(n_jobs=n_jobs, verbose=5)(tareas)
+    return pd.DataFrame([f for fs in filas for f in fs])
 
 
 if __name__ == "__main__":
@@ -94,6 +100,9 @@ if __name__ == "__main__":
     resumen = pac.groupby("metodo")[METRICAS].agg(["mean", "std"])
     # Dice solo en cortes con tumor, para poder compararlo con el TPI
     resumen[("Dice_cortes_con_tumor", "mean")] = res[res.has_tumor].groupby("metodo")["Dice"].mean()
+    # métrica principal del final: Dice 3D por paciente (media y desvío entre pacientes)
+    d3 = dice_3d(res, ["metodo"]).groupby("metodo")
+    resumen[("Dice_3D", "mean")], resumen[("Dice_3D", "std")] = d3.mean(), d3.std()
     resumen.to_csv(f"{OUT}/resumen_baselines.csv")
     print(resumen.round(3))
 

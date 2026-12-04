@@ -4,6 +4,7 @@ Uso:
     python etapa7_modelos.py demo       -> prueba chica (pocos pacientes del fold 0)
     python etapa7_modelos.py completo   -> los 5 folds sobre todos los cortes (correr de noche)
     python etapa7_modelos.py final      -> modelos con todos los pacientes, para la interfaz
+    python etapa7_modelos.py cache      -> solo arma el caché de mapas de todos los cortes (en paralelo)
 """
 import os
 import sys
@@ -11,6 +12,7 @@ import time
 import numpy as np
 import pandas as pd
 import joblib
+from joblib import Parallel, delayed
 import matplotlib
 matplotlib.use("Agg")  # backend sin ventanas: solo se guardan archivos, nunca plt.show
 import matplotlib.pyplot as plt
@@ -69,6 +71,19 @@ def mapas_de_corte(r):
     os.makedirs(DIR_CACHE_MAPAS, exist_ok=True)
     np.savez(ruta, brain=brain, feats=feats)
     return brain, feats
+
+
+def armar_cache(indice, n_jobs=-1):
+    """Calcula en paralelo los mapas de los cortes que todavía no están en el caché.
+    Cada corte se guarda en su propio archivo, así que los procesos no se pisan; los modelos después
+    leen del caché. Con todos los núcleos tarda minutos en vez de ~1 h en serie."""
+    faltan = [r for r in indice.itertuples()
+              if not os.path.exists(f"{DIR_CACHE_MAPAS}/{r.patient}_{r.slice}.npz")]
+    print(f"caché de mapas: faltan {len(faltan)} de {len(indice)} cortes", flush=True)
+    if faltan:
+        os.makedirs(DIR_CACHE_MAPAS, exist_ok=True)
+        # se descarta lo que devuelve: solo interesa que quede guardado en disco
+        Parallel(n_jobs=n_jobs, verbose=2)(delayed(mapas_de_corte)(r) for r in faltan)
 
 
 # ---------------------------------------------------------------- muestreo de píxeles
@@ -321,6 +336,11 @@ if __name__ == "__main__":
     pac = indice["patient"].to_numpy()
     print(f"mapas: {len(NOMBRES)} | caché: {DIR_CACHE_MAPAS}")
     t0 = time.time()
+    if modo in ("completo", "final", "cache"):
+        # primero todos los mapas en paralelo; el resto del script ya los encuentra calculados
+        armar_cache(indice)
+        if modo == "cache":
+            sys.exit()
     if modo == "final":
         entrenar_finales(indice, ESPEC)
         sys.exit()
