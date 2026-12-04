@@ -17,6 +17,7 @@ import matplotlib.pyplot as plt
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.neural_network import MLPClassifier
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GroupShuffleSplit
 
 from etapa0_datos import build_index, load_flair, load_mask
@@ -28,8 +29,10 @@ from utils_cv import folds_por_paciente, por_paciente
 # si Rama ya agregó la wavelet multiescala se usan los 20 mapas; si no, los 12 del TPI
 try:
     from etapa2_mapas import compute_all_features as calcular_features, ALL_FEATURE_NAMES as NOMBRES
+    from etapa2_mapas import FAMILIAS
 except ImportError:
     from etapa2_mapas import compute_features as calcular_features, FEATURE_NAMES as NOMBRES
+    FAMILIAS = {}
 
 # carpetas de salida
 OUT = "results/final"
@@ -110,9 +113,16 @@ def muestrear_fold(indice, idx_train, max_filas=200_000, seed=0, **kw):
 
 # ---------------------------------------------------------------- modelos
 
-def entrenar_rf(X, y, columnas=None):
-    """Random Forest por píxel (paso 5). TODO (Rama)."""
-    raise NotImplementedError("Lo completa Rama en el paso 5")
+def entrenar_rf(X, y, columnas=None, seed=0):
+    """Random Forest por píxel (paso 5): 200 árboles, sin escalado (un árbol solo compara umbrales)."""
+    cols = slice(None) if columnas is None else columnas
+    # min_samples_leaf=5: hojas con al menos 5 píxeles, para no memorizar ruido de píxeles sueltos.
+    # class_weight="balanced_subsample": repesa las clases en cada muestra bootstrap de cada árbol,
+    # por si el muestreo deja más píxeles sanos que de tumor (cortes sanos aportan solo clase 0)
+    modelo = RandomForestClassifier(n_estimators=200, min_samples_leaf=5,
+                                    class_weight="balanced_subsample", n_jobs=-1, random_state=seed)
+    modelo.fit(X[:, cols], y)
+    return modelo
 
 
 def entrenar_mlp(X, y, columnas=None, seed=0):
@@ -295,8 +305,16 @@ def graficar_grilla(tabla, ruta, nombre):
 if __name__ == "__main__":
     modo = sys.argv[1] if len(sys.argv) > 1 else "demo"
     os.makedirs(OUT, exist_ok=True)
-    # modelos a comparar; Rama agrega acá "E3_rf": (entrenar_rf, COLS_TPI) y "E4_rf": (entrenar_rf, None)
-    ESPEC = {"E5_mlp": (entrenar_mlp, None)}
+    # modelos a comparar: E3 = RF con los 12 mapas del TPI, E4 = RF con los 20, E5 = MLP con los 20,
+    # E6 = RF solo con la aproximación o solo con el detalle de la wavelet
+    ESPEC = {
+        "E3_rf": (entrenar_rf, COLS_TPI),
+        "E4_rf": (entrenar_rf, None),
+        "E5_mlp": (entrenar_mlp, None),
+    }
+    if FAMILIAS:  # solo si están los 20 mapas
+        ESPEC["E6_rf_aprox"] = (entrenar_rf, FAMILIAS["wavelet_aprox"])
+        ESPEC["E6_rf_detalle"] = (entrenar_rf, FAMILIAS["wavelet_detalle"])
 
     indice = build_index().reset_index(drop=True)
     folds = folds_por_paciente(indice, n_splits=5)  # mismos folds que etapa5_final

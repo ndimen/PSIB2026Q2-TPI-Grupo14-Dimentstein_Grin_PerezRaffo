@@ -37,6 +37,32 @@ FEATURE_NAMES = [
 
 WIN = 9  # tamaño de la ventana para media y desvío locales (px)
 
+# Wavelet multiescala (estacionaria, sin submuestreo): aproximación y detalle por nivel
+WAVELET = "haar"
+NIVELES_SWT = 4  # niveles 1..4 -> escalas de 2, 4, 8 y 16 px
+WAVELET_NAMES = ([f"wavelet_aprox_{j}" for j in range(1, NIVELES_SWT + 1)] +
+                 [f"wavelet_detalle_{j}" for j in range(1, NIVELES_SWT + 1)])
+
+# Los 12 mapas del TPI primero y después los 8 de la wavelet (mismo orden que compute_all_features)
+ALL_FEATURE_NAMES = FEATURE_NAMES + WAVELET_NAMES
+
+
+def _indices(*nombres):
+    return [ALL_FEATURE_NAMES.index(n) for n in nombres]
+
+
+# Familias de mapas (nombre -> índices de columna en ALL_FEATURE_NAMES), para E6/E7.
+# Cada mapa está en una sola familia. El "wavelet_detalle" del TPI (DWT Haar nivel 1) va en textura,
+# así las dos familias wavelet tienen solo los 4 niveles de la SWT y E6 compara 4 mapas contra 4.
+FAMILIAS = {
+    "region": _indices("intensidad", "media_local", "asimetria"),
+    "textura": _indices("desvio_local", "entropia_local", "lbp",
+                        "gabor_0", "gabor_45", "gabor_90", "wavelet_detalle"),
+    "gradientes": _indices("sobel", "laplaciano"),
+    "wavelet_aprox": _indices(*WAVELET_NAMES[:NIVELES_SWT]),
+    "wavelet_detalle": _indices(*WAVELET_NAMES[NIVELES_SWT:]),
+}
+
 
 def to_unit(img):
     """Reescala a [0,1] recortando percentiles 1 y 99 (robusto a outliers)."""
@@ -92,6 +118,29 @@ def compute_features(img):
     return np.stack(maps, axis=-1).astype(np.float32)  # float32 para ahorrar memoria
 
 
+def features_wavelet(img, wavelet=WAVELET, niveles=NIVELES_SWT):
+    """8 mapas (H, W, 8) de la wavelet estacionaria 2D (pywt.swt2), niveles 1..niveles:
+    primero la aproximación de cada nivel y después la magnitud del detalle de cada nivel.
+    La SWT no submuestrea, así que cada coeficiente ya está alineado con su píxel (no hace falta reescalar)."""
+    x = to_unit(img.astype(np.float64))  # misma normalización que compute_features
+    h, w = x.shape
+    # swt2 necesita lados múltiplos de 2^niveles: se completa por reflexión y al final se recorta
+    m = 2 ** niveles
+    xp = np.pad(x, ((0, -h % m), (0, -w % m)), mode="reflect")
+    # swt2 devuelve [(cA_n, (cH_n, cV_n, cD_n)), ..., (cA_1, ...)]: se invierte para ir del nivel 1 al n
+    coefs = pywt.swt2(xp, wavelet, level=niveles)[::-1]
+    # sin normalizar, la aproximación de Haar crece x2 por nivel: se divide para que quede en la escala de x
+    aprox = [cA / 2 ** j for j, (cA, _) in enumerate(coefs, start=1)]
+    detalle = [np.sqrt(cH ** 2 + cV ** 2 + cD ** 2) / 2 ** j  # magnitud combinada de los 3 detalles
+               for j, (_, (cH, cV, cD)) in enumerate(coefs, start=1)]
+    return np.stack(aprox + detalle, axis=-1)[:h, :w].astype(np.float32)
+
+
+def compute_all_features(img):
+    """(H, W, 20): los 12 mapas del TPI (compute_features) seguidos de los 8 de la wavelet."""
+    return np.concatenate([compute_features(img), features_wavelet(img)], axis=-1)
+
+
 def find_tumor_slice(min_pixels=500):
     """Busca (con semilla fija) un corte con tumor grande listando data/ sin armar nombres a mano."""
     masks = sorted(glob(os.path.join("data", "*", "*_mask.tif")))  # todas las máscaras de todos los pacientes
@@ -131,8 +180,21 @@ if __name__ == "__main__":
     fig.savefig("results/etapa2_mapas.png", dpi=120)
     plt.close(fig)
 
-    # 4) Tabla: media de cada mapa dentro y fuera del tumor (vectorizado con máscara booleana)
+    # 4) Figura de la wavelet multiescala: fila 1 aproximación, fila 2 detalle, niveles 1..4
+    wav = features_wavelet(img)
+    fig, axs = plt.subplots(2, NIVELES_SWT, figsize=(4 * NIVELES_SWT, 8))
+    for ax, k, n in zip(axs.ravel(), range(wav.shape[-1]), WAVELET_NAMES):
+        ax.imshow(wav[..., k], cmap="viridis")
+        ax.contour(mask, levels=[0.5], colors="r", linewidths=0.6)
+        ax.set_title(n, fontsize=10)
+        ax.axis("off")
+    fig.tight_layout()
+    fig.savefig("results/etapa2_wavelet.png", dpi=120)
+    plt.close(fig)
+
+    # 5) Tabla: media de cada mapa (los 20) dentro y fuera del tumor (vectorizado con máscara booleana)
+    feats = np.concatenate([feats, wav], axis=-1)
     inside, outside = feats[mask].mean(axis=0), feats[~mask].mean(axis=0)
-    pd.DataFrame({"feature": FEATURE_NAMES, "media_tumor": inside, "media_resto": outside,
+    pd.DataFrame({"feature": ALL_FEATURE_NAMES, "media_tumor": inside, "media_resto": outside,
                   "diferencia": inside - outside}).to_csv("results/etapa2_resumen.csv", index=False)
-    print("Guardado: results/etapa2_mapas.png y results/etapa2_resumen.csv")
+    print("Guardado: results/etapa2_mapas.png, results/etapa2_wavelet.png y results/etapa2_resumen.csv")
