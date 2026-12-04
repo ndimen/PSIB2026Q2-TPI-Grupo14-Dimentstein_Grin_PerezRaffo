@@ -16,3 +16,7 @@ Thumbs.db
 # Editores
 .vscode/
 .idea/
+
+results/final/modelos/
+results/final/cache/
+results/final/demo_mlp/

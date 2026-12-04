@@ -33,6 +33,8 @@ MIN_COMP_FRAC = 0.05
 
 def brain_mask(img):
     """Máscara booleana del cerebro: umbral -> erosión -> componentes grandes -> rellenar -> dilatar."""
+    if np.ptp(img) == 0:
+            return np.zeros(img.shape, bool)  # imagen uniforme: no hay anatomía, Otsu marcaría todo como cerebro
     m = img > threshold_otsu(img) * MASK_FACTOR            # separa tejido de fondo
     se = disk(ERODE_R)                                     # mismo elemento para erosionar y dilatar (= apertura)
     core = ndi.binary_erosion(m, structure=se)             # corta los puentes finos entre cerebro y cuero cabelludo
@@ -53,15 +55,20 @@ def normalize(img, mask):
     out[mask] = (vals - vals.mean()) / (vals.std() + 1e-8)        # (x - media) / desvío; 1e-8 evita división por 0
     return out
 
+def _nlm(x):
+    """Non-local means con h = 0.8·sigma; si el ruido estimado no es válido, devuelve la imagen sin filtrar."""
+    s = estimate_sigma(x)                   # desvío del ruido por wavelet (mediana de los detalles distintos de 0)
+    if not np.isfinite(s) or s <= 0:
+        # corte casi liso: todos los detalles son 0, no hay ruido medible y sigma queda NaN
+        return x
+    return denoise_nl_means(x, patch_size=5, patch_distance=6, h=0.8 * s, sigma=s, fast_mode=True)
 
 # Cada filtro trabaja sobre una imagen float32 escalada a [0, 1]
 FILTERS = {
     "median": lambda x: ndi.median_filter(x, size=3),            # mediana 3x3: bueno contra ruido impulsivo
     "gaussian": lambda x: ndi.gaussian_filter(x, sigma=1),       # suavizado lineal: desenfoca bordes
     "bilateral": lambda x: cv2.bilateralFilter(x, 5, 0.1, 2),    # d=5, sigmaColor=0.1 (en [0,1]), sigmaSpace=2: preserva bordes
-    "nlm": lambda x: denoise_nl_means(                           # non-local means: promedia parches similares
-        x, patch_size=5, patch_distance=6,
-        h=0.8 * estimate_sigma(x), sigma=estimate_sigma(x), fast_mode=True),
+    "nlm": lambda x: _nlm(x),                                    # non-local means: promedia parches similares
 }
 
 
