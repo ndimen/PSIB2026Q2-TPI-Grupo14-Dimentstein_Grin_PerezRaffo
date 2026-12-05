@@ -1,0 +1,214 @@
+
+===== etapa7_modelos.py completo | inicio 04/12 20:38 =====
+mapas: 20 | caché: results/final/cache/mapas_F20
+caché de mapas: faltan 3929 de 3929 cortes
+[Parallel(n_jobs=-1)]: Using backend LokyBackend with 8 concurrent workers.
+[Parallel(n_jobs=-1)]: Done  25 tasks      | elapsed:    4.4s
+[Parallel(n_jobs=-1)]: Done 146 tasks      | elapsed:   10.7s
+[Parallel(n_jobs=-1)]: Done 349 tasks      | elapsed:   21.0s
+[Parallel(n_jobs=-1)]: Done 632 tasks      | elapsed:   35.5s
+[Parallel(n_jobs=-1)]: Done 997 tasks      | elapsed:   54.6s
+[Parallel(n_jobs=-1)]: Done 1442 tasks      | elapsed:  1.3min
+[Parallel(n_jobs=-1)]: Done 1969 tasks      | elapsed:  2.0min
+[Parallel(n_jobs=-1)]: Done 2576 tasks      | elapsed:  2.7min
+[Parallel(n_jobs=-1)]: Done 3265 tasks      | elapsed:  3.6min
+[Parallel(n_jobs=-1)]: Done 3929 out of 3929 | elapsed:  4.5min finished
+fold 0: filas ajuste 200000 | filas train 200000 | cortes val 666 | cortes test 786
+  E3_rf: umbral 0.5 | área mínima 750 px | Dice val 0.570
+  E4_rf: umbral 0.55 | área mínima 750 px | Dice val 0.582
+  E5_mlp: umbral 0.4 | área mínima 1000 px | Dice val 0.568
+  E6_rf_aprox: umbral 0.5 | área mínima 750 px | Dice val 0.387
+  E6_rf_detalle: umbral 0.35 | área mínima 750 px | Dice val 0.313
+  fold 0: 0/786 cortes de test
+  fold 0: 200/786 cortes de test
+  fold 0: 400/786 cortes de test
+  fold 0: 600/786 cortes de test
+fold 1: filas ajuste 200000 | filas train 200000 | cortes val 700 | cortes test 786
+  E3_rf: umbral 0.45 | área mínima 750 px | Dice val 0.574
+  E4_rf: umbral 0.45 | área mínima 750 px | Dice val 0.567
+  E5_mlp: umbral 0.4 | área mínima 750 px | Dice val 0.582
+  E6_rf_aprox: umbral 0.35 | área mínima 1000 px | Dice val 0.377
+  E6_rf_detalle: umbral 0.35 | área mínima 1500 px | Dice val 0.362
+  fold 1: 0/786 cortes de test
+  fold 1: 200/786 cortes de test
+  fold 1: 400/786 cortes de test
+  fold 1: 600/786 cortes de test
+fold 2: filas ajuste 200000 | filas train 200000 | cortes val 681 | cortes test 786
+  E3_rf: umbral 0.5 | área mínima 750 px | Dice val 0.538
+  E4_rf: umbral 0.5 | área mínima 750 px | Dice val 0.520
+  E5_mlp: umbral 0.55 | área mínima 750 px | Dice val 0.538
+  E6_rf_aprox: umbral 0.5 | área mínima 750 px | Dice val 0.362
+  E6_rf_detalle: umbral 0.4 | área mínima 500 px | Dice val 0.306
+  fold 2: 0/786 cortes de test
+  fold 2: 200/786 cortes de test
+  fold 2: 400/786 cortes de test
+  fold 2: 600/786 cortes de test
+fold 3: filas ajuste 200000 | filas train 200000 | cortes val 722 | cortes test 786
+  E3_rf: umbral 0.45 | área mínima 750 px | Dice val 0.556
+  E4_rf: umbral 0.5 | área mínima 750 px | Dice val 0.552
+  E5_mlp: umbral 0.3 | área mínima 1000 px | Dice val 0.531
+  E6_rf_aprox: umbral 0.35 | área mínima 1000 px | Dice val 0.394
+  E6_rf_detalle: umbral 0.35 | área mínima 1000 px | Dice val 0.343
+  fold 3: 0/786 cortes de test
+  fold 3: 200/786 cortes de test
+  fold 3: 400/786 cortes de test
+  fold 3: 600/786 cortes de test
+fold 4: filas ajuste 200000 | filas train 200000 | cortes val 686 | cortes test 785
+  E3_rf: umbral 0.55 | área mínima 750 px | Dice val 0.671
+  E4_rf: umbral 0.55 | área mínima 750 px | Dice val 0.669
+  E5_mlp: umbral 0.55 | área mínima 750 px | Dice val 0.683
+  E6_rf_aprox: umbral 0.45 | área mínima 750 px | Dice val 0.438
+  E6_rf_detalle: umbral 0.35 | área mínima 1000 px | Dice val 0.330
+  fold 4: 0/785 cortes de test
+  fold 4: 200/785 cortes de test
+  fold 4: 400/785 cortes de test
+  fold 4: 600/785 cortes de test
+metodo        E0_otsu  E2_kmeans_chanvese  ...  E6_rf_aprox  E6_rf_detalle
+patient                                    ...                            
+TCGA_CS_4941    0.261               0.262  ...        0.400          0.382
+TCGA_CS_4942    0.331               0.335  ...        0.576          0.217
+TCGA_CS_4943    0.324               0.345  ...        0.618          0.471
+TCGA_CS_4944    0.279               0.376  ...        0.395          0.534
+TCGA_CS_5393    0.310               0.372  ...        0.486          0.253
+...               ...                 ...  ...          ...            ...
+TCGA_HT_8563    0.314               0.313  ...        0.597          0.418
+TCGA_HT_A5RC    0.191               0.286  ...        0.495          0.574
+TCGA_HT_A616    0.033               0.205  ...        0.437          0.476
+TCGA_HT_A61A    0.360               0.374  ...        0.715          0.664
+TCGA_HT_A61B    0.190               0.202  ...        0.870          0.699
+
+[110 rows x 9 columns]
+Dice medio por paciente:
+metodo
+E0_otsu               0.200
+E2_kmeans_chanvese    0.239
+E3_rf                 0.706
+E4_rf                 0.695
+E4_rf_cv              0.703
+E5_mlp                0.719
+E5_mlp_cv             0.727
+E6_rf_aprox           0.543
+E6_rf_detalle         0.508
+dtype: float64
+                    Dice_cortes_con_tumor  FP_en_cortes_sanos
+metodo                                                       
+E0_otsu                             0.521               0.978
+E2_kmeans_chanvese                  0.626               0.982
+E3_rf                               0.553               0.192
+E4_rf                               0.557               0.205
+E4_rf_cv                            0.580               0.205
+E5_mlp                              0.547               0.170
+E5_mlp_cv                           0.572               0.170
+E6_rf_aprox                         0.525               0.407
+E6_rf_detalle                       0.391               0.368
+Dice 3D medio por paciente:
+metodo
+E0_otsu               0.230
+E2_kmeans_chanvese    0.356
+E3_rf                 0.564
+E4_rf                 0.553
+E4_rf_cv              0.535
+E5_mlp                0.563
+E5_mlp_cv             0.554
+E6_rf_aprox           0.389
+E6_rf_detalle         0.301
+dtype: float64
+tiempo total: 169.3 min
+===== etapa7_modelos.py completo | 169.6 min | código 0 =====
+
+===== etapa9_importancia.py ablacion | inicio 04/12 23:27 =====
+caché de mapas: faltan 0 de 3929 cortes
+fold 0: 150000 píxeles de test | AUC 0.9124 | Dice píxel 0.7788 | 37 s
+    sin region: AUC 0.8966 (49 s)
+    sin textura: AUC 0.9060 (39 s)
+    sin gradientes: AUC 0.9125 (47 s)
+    sin wavelet_aprox: AUC 0.9048 (47 s)
+    sin wavelet_detalle: AUC 0.9094 (47 s)
+fold 1: 150000 píxeles de test | AUC 0.9261 | Dice píxel 0.8106 | 319 s
+    sin region: AUC 0.9104 (48 s)
+    sin textura: AUC 0.9195 (39 s)
+    sin gradientes: AUC 0.9259 (47 s)
+    sin wavelet_aprox: AUC 0.9198 (47 s)
+    sin wavelet_detalle: AUC 0.9235 (47 s)
+fold 2: 150000 píxeles de test | AUC 0.9247 | Dice píxel 0.8146 | 608 s
+    sin region: AUC 0.9128 (48 s)
+    sin textura: AUC 0.9193 (39 s)
+    sin gradientes: AUC 0.9249 (47 s)
+    sin wavelet_aprox: AUC 0.9154 (47 s)
+    sin wavelet_detalle: AUC 0.9222 (47 s)
+fold 3: 150000 píxeles de test | AUC 0.9257 | Dice píxel 0.8078 | 897 s
+    sin region: AUC 0.9095 (48 s)
+    sin textura: AUC 0.9211 (39 s)
+    sin gradientes: AUC 0.9256 (46 s)
+    sin wavelet_aprox: AUC 0.9185 (47 s)
+    sin wavelet_detalle: AUC 0.9228 (47 s)
+fold 4: 150000 píxeles de test | AUC 0.9062 | Dice píxel 0.7708 | 1185 s
+    sin region: AUC 0.8888 (48 s)
+    sin textura: AUC 0.9008 (38 s)
+    sin gradientes: AUC 0.9062 (47 s)
+    sin wavelet_aprox: AUC 0.9007 (47 s)
+    sin wavelet_detalle: AUC 0.9029 (47 s)
+
+Importancia por permutación (caída de la métrica al mezclar la familia):
+                    AUC         Dice_pixel        
+                  media  desvio      media  desvio
+familia                                           
+region           0.1796  0.0053     0.2265  0.0148
+wavelet_aprox    0.0702  0.0033     0.0824  0.0070
+textura          0.0370  0.0029     0.0572  0.0023
+wavelet_detalle  0.0125  0.0011     0.0129  0.0025
+gradientes       0.0015  0.0004     0.0043  0.0018
+
+Ablation (caída de la métrica al reentrenar sin la familia):
+                    AUC         Dice_pixel        
+                  media  desvio      media  desvio
+familia                                           
+region           0.0154  0.0021     0.0219  0.0044
+wavelet_aprox    0.0072  0.0014     0.0124  0.0038
+textura          0.0057  0.0008     0.0064  0.0007
+wavelet_detalle  0.0029  0.0003     0.0033  0.0016
+gradientes       0.0000  0.0002    -0.0001  0.0005
+
+Guardado en results/final/importancia/ (23.8 min)
+===== etapa9_importancia.py ablacion | 24.0 min | código 0 =====
+
+===== etapa8_resultados.py | inicio 04/12 23:51 =====
+            metodo  n_pacientes  Dice_3D_media  Dice_3D_IC_inf  Dice_3D_IC_sup  Dice_cortes_con_tumor_media  FP_cortes_sanos_media
+           E0_otsu          110          0.230           0.195           0.267                        0.478                  0.976
+     E1_multiotsu3          110          0.391           0.350           0.430                        0.572                  0.965
+     E1_multiotsu4          110          0.419           0.379           0.458                        0.521                  0.943
+E2_kmeans_chanvese          110          0.356           0.317           0.393                        0.608                  0.978
+             E3_rf          110          0.564           0.517           0.608                        0.542                  0.225
+             E4_rf          110          0.553           0.507           0.596                        0.540                  0.243
+          E4_rf_cv          110          0.535           0.485           0.581                        0.558                  0.243
+            E5_mlp          110          0.563           0.516           0.607                        0.530                  0.202
+         E5_mlp_cv          110          0.554           0.503           0.601                        0.549                  0.202
+       E6_rf_aprox          110          0.389           0.346           0.430                        0.508                  0.460
+     E6_rf_detalle          110          0.301           0.267           0.332                        0.370                  0.436
+
+Wilcoxon pareado por paciente (Dice 3D), corrección de Holm:
+          metodo_a           metodo_b  n_pacientes  media_a  media_b  dif_media  dif_mediana  dif_IC_inf  dif_IC_sup      p  p_holm  significativo
+           E0_otsu E2_kmeans_chanvese          110   0.2302   0.3562     0.1261       0.1112      0.1086      0.1432 0.0000  0.0000           True
+     E1_multiotsu3 E2_kmeans_chanvese          110   0.3913   0.3562    -0.0351      -0.0292     -0.0507     -0.0185 0.0000  0.0001           True
+E2_kmeans_chanvese              E4_rf          110   0.3562   0.5529     0.1967       0.1880      0.1655      0.2255 0.0000  0.0000           True
+             E3_rf              E4_rf          110   0.5636   0.5529    -0.0108      -0.0027     -0.0220     -0.0001 0.1074  0.1262          False
+             E4_rf             E5_mlp          110   0.5529   0.5633     0.0104       0.0114     -0.0004      0.0223 0.0257  0.0770          False
+       E6_rf_aprox      E6_rf_detalle          110   0.3891   0.3012    -0.0879      -0.0842     -0.1151     -0.0592 0.0000  0.0000           True
+             E4_rf           E4_rf_cv          110   0.5529   0.5348    -0.0180      -0.0127     -0.0287     -0.0070 0.0014  0.0054           True
+            E5_mlp          E5_mlp_cv          110   0.5633   0.5540    -0.0092      -0.0076     -0.0195      0.0015 0.0631  0.1262          False
+E2_kmeans_chanvese           E4_rf_cv          110   0.3562   0.5348     0.1786       0.1777      0.1503      0.2059 0.0000  0.0000           True
+
+Guardado en results/final/resultados/
+===== etapa8_resultados.py | 0.4 min | código 0 =====
+
+===== etapa7_modelos.py final | inicio 04/12 23:52 =====
+mapas: 20 | caché: results/final/cache/mapas_F20
+caché de mapas: faltan 0 de 3929 cortes
+E3_rf: umbral 0.6 | área mínima 500 px | guardado para la interfaz
+E4_rf: umbral 0.65 | área mínima 500 px | guardado para la interfaz
+E5_mlp: umbral 0.55 | área mínima 500 px | guardado para la interfaz
+E6_rf_aprox: umbral 0.6 | área mínima 500 px | guardado para la interfaz
+E6_rf_detalle: umbral 0.4 | área mínima 500 px | guardado para la interfaz
+===== etapa7_modelos.py final | 26.5 min | código 0 =====
+
+TODO OK en 3.7 h

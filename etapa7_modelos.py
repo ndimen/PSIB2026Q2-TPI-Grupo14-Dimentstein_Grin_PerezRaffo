@@ -24,7 +24,7 @@ from sklearn.model_selection import GroupShuffleSplit
 
 from etapa0_datos import build_index, load_flair, load_mask
 from etapa1_preprocesamiento import brain_mask, preprocess
-from etapa4_segmentacion import postprocess
+from etapa4_segmentacion import postprocess, refine_chan_vese
 from etapa5_validacion import evaluate
 from utils_cv import folds_por_paciente, por_paciente
 
@@ -45,6 +45,11 @@ DIR_CACHE_MAPAS = f"{OUT}/cache/mapas_F{len(NOMBRES)}"
 MIN_PIXELS_CEREBRO = 100
 # las 12 columnas del TPI van primero (compute_all_features concatena 12 + wavelet)
 COLS_TPI = list(range(12))
+# mapa de intensidad: guía de Chan-Vese, igual que en E2
+IDX_INT = NOMBRES.index("intensidad")
+# modelos a los que también se les refina el borde con Chan-Vese: el modelo decide si hay tumor y dónde,
+# Chan-Vese ajusta el borde (con 12 mapas el MLP se quedaba corto en el borde: sensibilidad baja)
+MODELOS_CON_CV = {"E4_rf", "E5_mlp"}
 # grilla para elegir umbral de probabilidad y área mínima en validación interna
 GRID_UMBRAL = np.round(np.arange(0.30, 0.91, 0.05), 2)
 GRID_AREA = [0, 25, 50, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000]
@@ -232,17 +237,31 @@ def elegir_umbral(modelo, columnas, indice, idx_val):
 
 def predecir_fold(modelos, indice, idx_test, fold):
     """Pasada única: mapas UNA vez por corte de test y predicción con todos los modelos del fold.
-    modelos = {nombre: dict(modelo, columnas, umbral, area_min)}."""
+    modelos = {nombre: dict(modelo, columnas, umbral, area_min)}. A los de MODELOS_CON_CV se les agrega
+    la variante '<nombre>_cv': misma detección (umbral y área del modelo) con el borde refinado por Chan-Vese."""
     filas = []
     for n, r in enumerate(indice.iloc[idx_test].itertuples()):
         brain, F = mapas_de_corte(r)
         gt = load_mask(r.mask_path) > 0
+        # intensidad preprocesada como imagen completa (fuera del cerebro vale 0), igual que el ref de E2
+        ref = np.zeros(brain.shape, np.float32)
+        if len(F):
+            ref[brain] = F[:, IDX_INT]
+
+        def fila(metodo, pred):
+            """Registro de un corte con el mismo formato que los CSV de etapa5_final."""
+            return dict(metodo=metodo, patient=r.patient, slice=r.slice, fold=fold,
+                        has_tumor=bool(r.has_tumor), **evaluate(pred, gt), **conteos(pred, gt))
+
         for nombre, m in modelos.items():
             prob = probabilidad(m["modelo"], m["columnas"], brain, F)
             pred = segmentar(prob, m["umbral"], m["area_min"])
-            # mismo formato que los CSV de etapa5_final para comparar en los mismos folds
-            filas.append(dict(metodo=nombre, patient=r.patient, slice=r.slice, fold=fold,
-                              has_tumor=bool(r.has_tumor), **evaluate(pred, gt), **conteos(pred, gt)))
+            filas.append(fila(nombre, pred))
+            if nombre in MODELOS_CON_CV:
+                # Chan-Vese solo donde el modelo detectó tumor: los cortes declarados sanos quedan vacíos,
+                # así la tasa de falsos positivos en cortes sanos es la misma y solo cambia el borde
+                pred_cv = refine_chan_vese(ref, pred, brain) if pred.any() else pred
+                filas.append(fila(f"{nombre}_cv", pred_cv))
         if n % 200 == 0:
             print(f"  fold {fold}: {n}/{len(idx_test)} cortes de test", flush=True)
     return pd.DataFrame(filas)

@@ -45,9 +45,13 @@ COMPARACIONES = [
     ("E3_rf", "E4_rf"),
     ("E4_rf", "E5_mlp"),
     ("E6_rf_aprox", "E6_rf_detalle"),
+    # variante "modelo + Chan-Vese": ¿refinar el borde mejora al modelo? ¿y supera a E2?
+    ("E4_rf", "E4_rf_cv"),
+    ("E5_mlp", "E5_mlp_cv"),
+    ("E2_kmeans_chanvese", "E4_rf_cv"),
 ]
 # métodos que se muestran en los casos visuales (los que no tengan predicción disponible se omiten)
-METODOS_CASOS = ["E0_otsu", "E2_kmeans_chanvese", "E4_rf", "E5_mlp"]
+METODOS_CASOS = ["E0_otsu", "E2_kmeans_chanvese", "E4_rf", "E4_rf_cv", "E5_mlp"]
 # modelo con el que se eligen los casos visuales (mejor, mediano y peor paciente)
 REF_CASOS = "E4_rf"
 
