@@ -29,7 +29,8 @@ from etapa0_datos import build_index, load_flair, load_mask
 from etapa1_preprocesamiento import brain_mask, preprocess
 from etapa2_mapas import compute_features, FEATURE_NAMES
 from etapa3_seleccion import SELECTED_FEATURES
-from etapa7_modelos import COLS_TPI, DIR_MODELOS, FAMILIAS, dice_3d, mapas_de_corte, probabilidad, segmentar
+from etapa4_segmentacion import refine_chan_vese
+from etapa7_modelos import COLS_TPI, DIR_MODELOS, FAMILIAS, IDX_INT, dice_3d, mapas_de_corte, probabilidad, segmentar
 
 OUT = "results/final"
 SEED = 42
@@ -268,6 +269,15 @@ def columnas_de(metodo):
 
 def predecir_corte(metodo, r, fold, umbrales):
     """Recalcula la predicción de un método en un corte (no se guardan las máscaras en la corrida)."""
+    if metodo.endswith("_cv"):
+        # variante "modelo + Chan-Vese": la máscara del modelo base con el borde refinado, igual que en etapa7
+        pred = predecir_corte(metodo[:-3], r, fold, umbrales)
+        if pred is None or not pred.any():
+            return pred
+        b, F = mapas_de_corte(r)
+        ref = np.zeros(b.shape, np.float32)
+        ref[b] = F[:, IDX_INT]
+        return refine_chan_vese(ref, pred, b)
     raw = load_flair(r.img_path)
     brain = brain_mask(raw)
     if metodo in ("E0_otsu", "E2_kmeans_chanvese") or metodo.startswith("E1_multiotsu"):
@@ -332,6 +342,51 @@ def fig_casos(df, t, modo, ruta):
     plt.close(fig)
 
 
+def fig_cortes_sanos(df, modo, ruta, n=3):
+    """Cortes SIN tumor donde E2 marca algo y E4 no: muestra la diferencia de detección entre ambos enfoques.
+    Se toman n cortes típicos, de pacientes distintos."""
+    sufijo = "_demo" if modo == "demo" else ""
+    ruta_u = f"{OUT}/umbrales_por_fold{sufijo}.csv"
+    umbrales = pd.read_csv(ruta_u) if os.path.exists(ruta_u) else pd.DataFrame(columns=["metodo", "fold"])
+    sanos = df[~df.has_tumor.astype(bool)]
+    px = sanos.pivot_table(index=["patient", "slice"], columns="metodo", values="n_pred")
+    if "E2_kmeans_chanvese" not in px or REF_CASOS not in px:
+        print("AVISO: faltan métodos, se omite la figura de cortes sanos")
+        return
+    cand = px[(px["E2_kmeans_chanvese"] > 0) & (px[REF_CASOS] == 0)]
+    # casos TÍPICOS, no extremos: los cortes cuya cantidad de píxeles marcados por E2 está más cerca de la mediana
+    # (los extremos son cortes de ruido o cortes altos donde falla la máscara de cerebro)
+    cand = cand.assign(dist=(cand["E2_kmeans_chanvese"] - cand["E2_kmeans_chanvese"].median()).abs())
+    elegidos = cand.sort_values("dist").reset_index().drop_duplicates("patient").head(n)
+    metodos = [m for m in ["E0_otsu", "E2_kmeans_chanvese", "E4_rf", "E5_mlp"] if m in px]
+    fold_de = sanos.drop_duplicates("patient").set_index("patient")["fold"]
+    indice = build_index().set_index(["patient", "slice"])
+    fig, axs = plt.subplots(len(elegidos), len(metodos) + 1, figsize=(3 * (len(metodos) + 1), 3.1 * len(elegidos)),
+                            squeeze=False)
+    for i, c in enumerate(elegidos.itertuples()):
+        rr = SimpleNamespace(patient=c.patient, slice=c.slice, **indice.loc[(c.patient, c.slice)].to_dict())
+        raw = load_flair(rr.img_path)
+        axs[i, 0].imshow(raw, cmap="gray")
+        axs[i, 0].set_title(f"{c.patient}, corte {c.slice}\n(sin tumor)", fontsize=8)
+        for j, m in enumerate(metodos, start=1):
+            ax = axs[i, j]
+            ax.imshow(raw, cmap="gray")
+            pred = predecir_corte(m, rr, int(fold_de[c.patient]), umbrales)
+            if pred is None:
+                ax.set_title(f"{m}\n(sin modelo guardado)", fontsize=8)
+                continue
+            if pred.any():
+                ax.contour(pred, levels=[0.5], colors=COLOR_PRED, linewidths=1)
+            ax.set_title(f"{m}\n{int(pred.sum())} px marcados", fontsize=8)
+    for ax in axs.ravel():
+        ax.axis("off")
+    fig.suptitle("Cortes sin tumor: los métodos no supervisados marcan algo, el Random Forest no (verde: predicción)",
+                 fontsize=10)
+    fig.tight_layout()
+    fig.savefig(ruta, dpi=150)
+    plt.close(fig)
+
+
 # ---------------------------------------------------------------- main
 
 if __name__ == "__main__":
@@ -358,4 +413,5 @@ if __name__ == "__main__":
     fig_terciles(t, metodos, f"{dir_out}/dice3d_por_tercil.png")
     fig_fp(resumen, f"{dir_out}/fp_cortes_sanos.png")
     fig_casos(df, t, modo, f"{dir_out}/casos_visuales.png")
+    fig_cortes_sanos(df, modo, f"{dir_out}/cortes_sanos.png")
     print(f"\nGuardado en {dir_out}/")
