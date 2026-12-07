@@ -33,11 +33,11 @@ Integrantes: Nicolás Dimentstein (Nico), Ramiro Grin (Rama) y Joaquín Pérez R
 |---|---|---|---|
 | Viernes 4/12 | Rama | Wavelet (`features_wavelet`, `compute_all_features`, `FAMILIAS`) y `entrenar_rf` con E3, E4 y E6 en `ESPEC` | ✅ Hecho (commit `ab833d5`), probado con la demo |
 | Viernes 4/12 | Nico (lo hizo Rama) | Agregar `**conteos(pred, gt)` en `etapa5_final.py` y `etapa5_multiotsu.py`, volver a correrlos y subir los CSV (Dice 3D para E0, E1 y E2) | ✅ Hecho. `etapa5_final.py` ahora corre en paralelo por corte (~35 min en vez de ~6 h, mismo resultado) |
-| Sábado mañana | Joaquín | Corrida definitiva: `python etapa7_modelos.py completo` (20 mapas, RF y MLP, 5 folds), después `final` para la interfaz | Pendiente. Ver "Notas para la corrida definitiva" |
-| Sábado | Joaquín | Variante "modelo + Chan-Vese": el modelo detecta y Chan-Vese ajusta el borde | Pendiente |
-| Sábado tarde | Rama | **E7**: importancia por permutación agrupada por familia con `results/final/modelos/E4_rf_fold{k}.joblib` y los píxeles de test de cada fold (`muestrear_cortes(indice, te)`), sin otra pasada completa. Si hay tiempo, ablation: sacar una familia y reentrenar | ✅ Script listo (`etapa9_importancia.py`), probado con la demo. Lo corre Joaquín después de `completo`: `python etapa9_importancia.py ablacion` |
-| Sábado tarde | Nico | Estadística (paso 9): Wilcoxon pareado por paciente con Holm en E0–E2, E1–E2, E2–E4, E3–E4, E4–E5 y E6 aprox–detalle, más IC 95 % por bootstrap de pacientes (1000). Figuras: boxplot de Dice 3D por método, Dice por tercil de tamaño de tumor, FP en cortes sanos y 3 casos visuales | ✅ Script listo (`etapa8_resultados.py`, lo hizo Rama). Falta correrlo con el `metricas_por_corte_modelos.csv` definitivo: `python etapa8_resultados.py` |
-| Sábado noche y domingo | Todos | Informe y presentación. Rama: Desarrollo (acondicionamiento, mapas, wavelet, RF). Nico: Estado del arte, Problemática (con el link de Kaggle) y Resultados | Pendiente |
+| Sábado mañana | Joaquín | Corrida definitiva: `python etapa7_modelos.py completo` (20 mapas, RF y MLP, 5 folds), después `final` para la interfaz | ✅ Hecho (commit `2e7b262`, `correr_definitiva.py`, 3,7 h en total). Log en `results/final/corrida_definitiva.log` |
+| Sábado | Joaquín | Variante "modelo + Chan-Vese": el modelo detecta y Chan-Vese ajusta el borde | ✅ Hecho: `E4_rf_cv` y `E5_mlp_cv` (`MODELOS_CON_CV` en etapa7); Chan-Vese solo en cortes donde el modelo detectó tumor |
+| Sábado tarde | Rama | **E7**: importancia por permutación agrupada por familia con `results/final/modelos/E4_rf_fold{k}.joblib` y los píxeles de test de cada fold (`muestrear_cortes(indice, te)`), sin otra pasada completa. Si hay tiempo, ablation: sacar una familia y reentrenar | ✅ Script listo (`etapa9_importancia.py`), probado con la demo. Corrido por Joaquín: `results/final/importancia/` |
+| Sábado tarde | Nico | Estadística (paso 9): Wilcoxon pareado por paciente con Holm en E0–E2, E1–E2, E2–E4, E3–E4, E4–E5 y E6 aprox–detalle, más IC 95 % por bootstrap de pacientes (1000). Figuras: boxplot de Dice 3D por método, Dice por tercil de tamaño de tumor, FP en cortes sanos y 3 casos visuales | ✅ Script listo (`etapa8_resultados.py`, lo hizo Rama). Corrido con los datos definitivos (commit `3769dc2`, que agrega la figura `cortes_sanos.png`): `results/final/resultados/` |
+| Sábado noche y domingo | Todos | Informe y presentación. Rama: Desarrollo (acondicionamiento, mapas, wavelet, RF). Nico: Estado del arte, Problemática (con el link de Kaggle) y Resultados | ✅ Hechos. Desde el lunes 7/12 se están afinando |
 
 ## Notas para la corrida definitiva (Joaquín)
 
@@ -49,10 +49,24 @@ Integrantes: Nicolás Dimentstein (Nico), Ramiro Grin (Rama) y Joaquín Pérez R
 - Después de `completo`, correr `python etapa9_importancia.py ablacion` (E7) en la misma máquina, porque usa los `E4_rf_fold{k}.joblib`, que no están en git. Estimado: menos de 1 h (la permutación solo predice; la ablation reentrena 5 RF por fold). Subir `results/final/importancia/`.
 - En `etapa8_resultados.py` el tercil se calcula sobre el volumen tumoral del paciente (suma de `n_gt`), para que coincida con la unidad del Dice 3D. Los casos visuales son el mejor, el mediano y el peor paciente según `E4_rf`, en el corte con más tumor.
 
-## Resultados provisorios
+## Resultados definitivos (110 pacientes, 5 folds, 20 mapas)
 
-- Baselines definitivos (110 pacientes, 5 folds, corrida del viernes), Dice 3D medio por paciente [IC 95 %]: E0_otsu 0.230 [0.195, 0.267]; E1_multiotsu3 0.391 [0.350, 0.430]; E1_multiotsu4 0.419 [0.379, 0.458]; E2_kmeans_chanvese 0.356 [0.317, 0.393]. Dice en cortes con tumor: 0.478 / 0.572 / 0.521 / 0.608. Cortes sanos con FP: 98 % / 97 % / 94 % / 98 %.
+Fuente: `results/final/resultados/resumen_metodos.csv` y `wilcoxon_holm.csv`. Dice 3D medio por paciente [IC 95 %] / Dice en cortes con tumor / % cortes sanos con FP:
+
+- E3_rf (12 mapas) 0.564 [0.517, 0.608] / 0.542 / 22 %
+- E4_rf (20 mapas) 0.553 [0.507, 0.596] / 0.540 / 24 %; E4_rf_cv 0.535 / 0.558 / 24 %
+- E5_mlp 0.563 [0.516, 0.607] / 0.530 / 20 %; E5_mlp_cv 0.554 / 0.549 / 20 %
+- E6_rf_aprox 0.389 / 0.508 / 46 %; E6_rf_detalle 0.301 / 0.370 / 44 %
+- Baselines (corrida del viernes 4/12, son los definitivos), Dice 3D medio por paciente [IC 95 %]: E0_otsu 0.230 [0.195, 0.267]; E1_multiotsu3 0.391 [0.350, 0.430]; E1_multiotsu4 0.419 [0.379, 0.458]; E2_kmeans_chanvese 0.356 [0.317, 0.393]. Dice en cortes con tumor: 0.478 / 0.572 / 0.521 / 0.608. Cortes sanos con FP: 98 % / 97 % / 94 % / 98 %.
 - **Ojo para el informe:** en Dice 3D, Multi-Otsu de 3 clases supera a E2 (diferencia −0.035, IC [−0.051, −0.019], Wilcoxon + Holm significativo), aunque E2 segmenta mejor los cortes con tumor (0.608 vs 0.572). Esto sugiere que la ventaja de E2 en el borde se pierde por los falsos positivos en cortes sanos. E0 < E2 también es significativo.
+
+
+Comparaciones (Wilcoxon + Holm): E2 < E4 significativo (+0.197); E3 vs E4 y E4 vs E5 **no** significativos (los wavelet no mejoran al RF de 12 mapas); E6 aprox > detalle significativo; Chan-Vese **empeora** el Dice 3D de E4 (−0.018, significativo) aunque sube el Dice en cortes con tumor; en E5 la caída no es significativa.
+E7 (caída de AUC por píxel al permutar / al sacar la familia): región 0.180 / 0.015 > wavelet_aprox 0.070 / 0.007 > textura 0.037 / 0.006 > wavelet_detalle 0.013 / 0.003 > gradientes ≈ 0.
+Modelos para la interfaz (`final`, todos los pacientes): umbral 0.60–0.65 en RF, 0.55 en MLP, área mínima 500 px. Los `*_final.joblib` están solo en la PC de Joaquín (no van a git).
+
+## Resultados provisorios (anteriores a la corrida definitiva; no usar en el informe)
+
 - La corrida nueva de E0/E2 coincide con la anterior salvo en 14 cortes de E2 y 18 de Multi-Otsu, casi todas mínimas. No se verificó la causa: probablemente redondeos de k-means con otra cantidad de hilos y el arreglo de `preprocess` del commit 7c0751b.
 - Con 12 mapas (Joaquín, 5 folds): el MLP detecta mucho mejor los cortes sanos que E2 (FP 20 % vs 98 %), pero en cortes con tumor segmenta peor (Dice 0.555 vs 0.625) porque se queda corto en el borde. Por eso se propone "modelo + Chan-Vese".
 - Demo con 20 mapas (fold 0, 8 pacientes de train y 3 de test, solo sirve para comprobar que el código funciona), Dice 3D por paciente: E3_rf 0.491, E4_rf 0.448, E5_mlp 0.515, E6_rf_aprox 0.331, E6_rf_detalle 0.193.
